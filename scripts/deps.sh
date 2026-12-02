@@ -98,4 +98,8 @@ Frame generation (lsfg-vk) also needs Lossless Scaling from Steam (paid, not ins
   1. Buy/install "Lossless Scaling" in Steam (Properties → Compatibility → force Proton).
   2. Properties → Betas → choose the "lsfg-vk" branch.
 Uplift finds it automatically after that.
+
+Don't want to buy it? MAKO Renderer's own frame generator and scaler need no Lossless Scaling.
+It isn't packaged by any distro, so it's opt-in from its GitHub release:
+  scripts/mako.sh            (or: ./install.sh --mako)
 TXT

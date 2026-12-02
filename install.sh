@@ -3,6 +3,7 @@
 #   ./install.sh              install / update (asks to install the optional tools)
 #   ./install.sh --deps       … and install the tools without asking
 #   ./install.sh --no-deps    only Uplift
+#   ./install.sh --mako       … and also install MAKO Renderer (third-party, from its GitHub release)
 #   ./install.sh --uninstall
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -15,17 +16,26 @@ if [[ ${1:-} == --uninstall ]]; then
   rm -rf "$APP" "$BIN/uplift" "$DATA/applications/$ID.desktop" "$DATA/icons/hicolor/scalable/apps/$ID.svg"
   echo "Uplift removed. Your games keep their current settings — run 'uplift undo <game>' BEFORE uninstalling to revert them."
   echo "(State/backups in $DATA/uplift were kept.)"
+  command -v mako-launch >/dev/null && echo "(MAKO Renderer was left installed: scripts/mako.sh --uninstall removes it.)"
   exit 0
 fi
 
-DEPS=ask
-for a in "$@"; do case $a in --deps) DEPS=yes;; --no-deps) DEPS=no;; esac; done
+DEPS=ask MAKO=0
+for a in "$@"; do case $a in --deps) DEPS=yes;; --no-deps) DEPS=no;; --mako) MAKO=1;; esac; done
 
 # Tools first: on a minimal system this also brings Python and GTK.
 case $DEPS in
   yes) "$HERE/scripts/deps.sh" --yes ;;
   ask) "$HERE/scripts/deps.sh" ;;
 esac
+# MAKO Renderer isn't packaged by any distro: opt-in, downloaded from its own GitHub release.
+if ((MAKO)); then
+  mako_args=(); [[ $DEPS == yes ]] && mako_args=(--yes)
+  "$HERE/scripts/mako.sh" "${mako_args[@]}" || echo "! MAKO Renderer was not installed (Uplift just won't offer it)"
+elif ! command -v mako-launch >/dev/null && [[ ! -x $BIN/mako-launch ]]; then
+  echo "· Optional: MAKO Renderer (Vulkan-layer scaling + frame generation, no Lossless Scaling needed)"
+  echo "    ./install.sh --mako        or  scripts/mako.sh --dry-run"
+fi
 echo
 
 PY=/usr/bin/python3
