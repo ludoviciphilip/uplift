@@ -86,7 +86,8 @@ Builds a fake Steam library (Unreal 4 game, UE5 game with AMD's FSR3 plugin ship
 
 - **vs. installing [OptiScaler](https://github.com/optiscaler/OptiScaler) by hand**: Uplift detects per game whether it can swap DLSS/FSR2/XeSS for FSR 3.1 and does the file copy + config for you, with one-click undo (OptiScaler itself does the actual upscaling work; Uplift automates setting it up).
 - **vs. [Lossless Scaling](https://store.steampowered.com/app/993090/Lossless_Scaling/)'s own frame generation**: Uplift drives [lsfg-vk](https://github.com/PancakeTAS/lsfg-vk), an open-source Vulkan layer that brings Lossless Scaling's frame generation to native Linux/Proton games, and caps the game's frame rate so generated frames land on your display's refresh rate. Lossless Scaling itself is still required (it ships the frame-generation DLL that lsfg-vk loads).
-- **vs. manually editing `Engine.ini` or Steam launch options**: Uplift finds the right keys/flags for Unreal TSR/TAAU and gamescope, writes them safely (Steam's launch-options file gets rewritten while Steam runs, so Uplift closes/saves/reopens it for you), and reverts everything with `uplift undo`.
+- **vs. [MAKO Renderer](https://github.com/eugeniosegala/MAKO) on its own**: MAKO is a Vulkan layer for scaling and frame generation (and needs no Lossless Scaling for its own models). Uplift installs it on request (`./install.sh --mako`) and configures it per game from your library view, through `MAKO_ENV=1` and `mako-launch`, instead of you creating profiles and matching processes by hand.
+- **vs. manually editing `Engine.ini` or Steam launch options**: Uplift finds the right keys/flags for Unreal TSR/TAAU, AMD's FSR plugin (`r.FidelityFX.FSR3.*` in two sections, with the quality-mode mapping) and gamescope, writes them safely (Steam's launch-options file gets rewritten while Steam runs, so Uplift closes/saves/reopens it for you), and reverts everything with `uplift undo`.
 
 ### Trademark notice
 
