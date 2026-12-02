@@ -10,6 +10,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -237,6 +238,12 @@ class EndToEnd(unittest.TestCase):
         gs = p.wrappers[-1]
         self.assertEqual(gs[gs.index("-F") + 1], "sgsr")
         self.assertIn("--sharpness", gs)
+        # the chosen monitor is passed on (only the DRM backend uses it, but it costs nothing)
+        self.assertEqual(gs[gs.index("-O") + 1], system.best_monitor().name)
+        # and with a second display, say that the compositor picks the output, not gamescope
+        two = (system.best_monitor(), system.Monitor("X-2", 1920, 1080, 60.0))
+        with mock.patch.object(system, "monitors", lambda: two):
+            self.assertIn("warn_gamescope_output", [st.text for st in lib.plan(e, s).steps])
         self.assertEqual(e.recommended, "gamescope-sgsr")
         # an older build without the filter must say so instead of launching something broken
         lib.tools.gamescope_filters = ("linear", "nearest", "fsr", "nis")

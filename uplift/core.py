@@ -516,6 +516,10 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
             w, h = _even(mon.width * scale), _even(mon.height * scale)
             gs = ["gamescope", "-W", str(mon.width), "-H", str(mon.height), "-w", str(w), "-h", str(h),
                   "-r", str(round(mon.refresh)), "-f", "-F", filt]
+            if mon.name and mon.name != "default":
+                # only the DRM backend (gamescope on a TTY) honours this; nested under a compositor
+                # the output is the compositor's choice — hence the warning below
+                gs += ["-O", mon.name]
             # gamescope: 0 = sharpest … 20 = softest (--sharpness and --fsr-sharpness are one option)
             gs += ["--sharpness", str(int(round((1 - settings.sharpness) * 10)))]
             if settings.mangohud and tools.mangohud:
@@ -529,6 +533,8 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
             p.steps.append(Step("launch", "step_gamescope", {"filter": GS_LABEL.get(filt, filt.upper()),
                                                              "w": w, "h": h,
                                                              "W": mon.width, "H": mon.height}))
+            if len(system.monitors()) > 1:
+                p.warn("warn_gamescope_output", mon=mon.name, W=mon.width, H=mon.height)
     elif method == "mako":
         if not tools.mako:
             p.blocked = "need_mako"

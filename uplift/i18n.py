@@ -62,6 +62,10 @@ EN = {
     "warn_lsfg_branch": "Lossless Scaling: switch to the 'lsfg-vk' beta branch in Steam (Properties → Betas)",
     "warn_winefsr_ge": "This only works with GE-Proton (set it in the game's Compatibility tab)",
     "warn_dlss_gtx": "DLSS-only game on a non-RTX NVIDIA card: experimental (GPU spoofing + fakenvapi)",
+    "warn_gamescope_output": "More than one display: inside a desktop session gamescope can't choose "
+                             "which one it opens on, so check that the game really lands on {mon} "
+                             "({W}×{H}) — on another screen the image is scaled twice and you lose "
+                             "the benefit",
     "warn_need_mako": "MAKO Renderer is not installed",
     "warn_mako_lsfg": "MAKO and lsfg-vk are both Vulkan layers of the same lineage — prefer MAKO FG here",
     "warn_opti_unreal": "Unreal game without XeSS: OptiScaler usually breaks the upscale here (the UE "
@@ -138,6 +142,10 @@ PT = {
     "warn_lsfg_branch": "Lossless Scaling: mude para o beta 'lsfg-vk' na Steam (Propriedades → Betas)",
     "warn_winefsr_ge": "Só funciona com o GE-Proton (escolha na aba Compatibilidade do jogo)",
     "warn_dlss_gtx": "Jogo só com DLSS numa NVIDIA sem RTX: experimental (spoof de GPU + fakenvapi)",
+    "warn_gamescope_output": "Mais de uma tela: dentro de uma sessão gráfica o gamescope não escolhe "
+                             "em qual monitor abre, então confira se o jogo realmente abre no {mon} "
+                             "({W}×{H}) — em outra tela a imagem é redimensionada duas vezes e o ganho "
+                             "vai embora",
     "warn_need_mako": "O MAKO Renderer não está instalado",
     "warn_mako_lsfg": "MAKO e lsfg-vk são camadas Vulkan da mesma linhagem — aqui prefira o MAKO FG",
     "warn_opti_unreal": "Jogo Unreal sem XeSS: o OptiScaler costuma quebrar o upscale aqui (o plugin da "
