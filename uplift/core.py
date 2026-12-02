@@ -25,13 +25,22 @@ STATE = DATA / "state.json"
 QUALITY = {  # render scale per axis — AMD's FSR ratios (1.3 / 1.5 / 1.7 / 2.0)
     "native": 1.0, "ultra": 1 / 1.3, "quality": 1 / 1.5, "balanced": 1 / 1.7, "performance": 1 / 2.0,
 }
-METHODS = ("auto", "off", "unreal", "optiscaler", "gamescope-fsr", "gamescope-nis", "wine-fsr")
+METHODS = ("auto", "off", "unreal", "unreal-fsr", "optiscaler", "gamescope-fsr", "gamescope-sgsr",
+           "gamescope-nis", "mako", "wine-fsr")
 LSFG = {"off": None, "x2": ("uplift-x2", 2), "x2-perf": ("uplift-x2-perf", 2), "x3": ("uplift-x3", 3)}
+FG_BACKENDS = ("auto", "lsfg", "mako")           # who generates the frames: lsfg-vk or MAKO Renderer
+GS_LABEL = {"fsr": "FSR 1", "nis": "NIS", "sgsr": "SGSR 1", "pixel": "pixel",
+            "linear": "linear", "nearest": "nearest"}
+
+MAKO_ENV = ("MAKO_ENV", "MAKO_SCALING_ENABLED", "MAKO_SCALING_METHOD", "MAKO_SCALING_FACTOR",
+            "MAKO_SCALING_SHARPNESS", "MAKO_FRAME_GENERATION_PROVISIONED", "MAKO_FRAME_GENERATION_ENABLED",
+            "MAKO_MULTIPLIER", "MAKO_FG_MODE", "MAKO_FLOW_SCALE", "MAKO_BASE_FPS_CAP", "MAKO_NO_FP16")
 
 # env vars uplift manages; stripped from the user's own options when we set them
 MANAGED_ENV = ("WINE_FULLSCREEN_FSR", "WINE_FULLSCREEN_FSR_STRENGTH", "WINE_FULLSCREEN_FSR_MODE",
                "WINE_FULLSCREEN_FSR_CUSTOM_MODE", "ENABLE_VKBASALT", "VKBASALT_CONFIG_FILE",
-               "LSFGVK_PROFILE", "DXVK_FRAME_RATE", "VKD3D_FRAME_RATE", "MANGOHUD", "ENABLE_GAMESCOPE_WSI")
+               "LSFGVK_PROFILE", "DXVK_FRAME_RATE", "VKD3D_FRAME_RATE", "MANGOHUD",
+               "ENABLE_GAMESCOPE_WSI") + MAKO_ENV
 
 
 @dataclass
@@ -42,6 +51,7 @@ class Settings:
     monitor: str = ""                 # output monitor name ('' = biggest)
     cas: bool = False                 # vkBasalt CAS on top
     lsfg: str = "off"
+    fg_backend: str = "auto"          # auto | lsfg (lsfg-vk) | mako (MAKO Renderer)
     fps_cap: int = -1                 # -1 auto (refresh / multiplier when lsfg is on), 0 off
     gamemode: bool = True
     mangohud: bool = False
@@ -57,7 +67,7 @@ class Settings:
 
 @dataclass
 class Step:
-    kind: str                     # files | ini | launch | lsfg | vkbasalt | warn
+    kind: str                     # files | ini | launch | lsfg | vkbasalt | advice | warn
     text: str                     # message id (see i18n) — args in .args
     args: dict = field(default_factory=dict)
 
@@ -71,7 +81,7 @@ class Plan:
     env: dict = field(default_factory=dict)
     wrappers: list = field(default_factory=list)        # list[list[str]]
     dll_overrides: dict = field(default_factory=dict)  # name -> "n,b"
-    ini: dict | None = None        # {"path": Path, "section": str, "keys": {k: v}}
+    inis: list = field(default_factory=list)  # [{"path": Path, "section": str, "keys": {k: v}}]
     optiscaler: dict | None = None
     vkbasalt_conf: str | None = None
     steps: list[Step] = field(default_factory=list)
@@ -80,6 +90,9 @@ class Plan:
 
     def warn(self, text, **args):
         self.steps.append(Step("warn", text, args))
+
+    def advise(self, text, **args):
+        self.steps.append(Step("advice", text, args))
 
 
 # ---------------------------------------------------------------- state
@@ -100,13 +113,31 @@ def save_state(st: dict) -> None:
 
 # ---------------------------------------------------------------- recommendations
 
+def opti_fits(info: detect.Info) -> bool:
+    """Can OptiScaler actually intercept this game's upscaler?
+
+    It needs a temporal upscaler to replace (DLSS 2+ / FSR 2+ / XeSS) and no anti-cheat. Unreal is
+    the exception upstream documents: only the UE XeSS input path survives the swap, because the UE
+    plugin doesn't hand OptiScaler a depth buffer.
+    """
+    if info.platform != "windows" or info.anticheat or not info.has_upscaler_inputs:
+        return False
+    if info.unreal and "XeSS" not in info.upscalers:
+        return False
+    return True
+
+
 def recommend(info: detect.Info, tools: system.Tools, compat: str = "") -> str:
-    if info.platform == "windows" and info.has_upscaler_inputs and not info.anticheat:
+    if opti_fits(info):
         return "optiscaler"
+    if info.unreal and info.ue_fsr_plugin:
+        return "unreal-fsr"           # the game ships AMD's plugin: real FSR 3/2, not just TSR
     if info.unreal:
         return "unreal"
     if tools.gamescope:
-        return "gamescope-fsr"
+        return "gamescope-sgsr" if "sgsr" in tools.gamescope_filters else "gamescope-fsr"
+    if tools.mako:
+        return "mako"
     if "ge-proton" in compat.lower() or "proton-ge" in compat.lower():
         return "wine-fsr"
     return "off"
@@ -114,6 +145,15 @@ def recommend(info: detect.Info, tools: system.Tools, compat: str = "") -> str:
 
 def _even(x: float) -> int:
     return max(2, int(round(x / 2.0)) * 2)
+
+
+def fg_backend(tools: system.Tools, method: str = "") -> str:
+    """Which frame generator 'auto' picks: lsfg-vk needs Lossless Scaling, MAKO FG doesn't."""
+    if method == "mako" and tools.mako:
+        return "mako"                       # already going through MAKO: don't chain two layers
+    if tools.lsfg and tools.lsfg_dll:
+        return "lsfg"
+    return "mako" if tools.mako else "lsfg"
 
 
 def _monitor(settings: Settings) -> system.Monitor:
@@ -157,11 +197,50 @@ def unreal_keys(info: detect.Info, settings: Settings) -> dict:
     pct = int(round(QUALITY.get(settings.quality, 0.67) * 100))
     sharpen = round(max(0.0, min(1.0, settings.sharpness)) * 1.0, 2)
     if info.engine == "unreal5":
-        return {"r.AntiAliasingMethod": "4", "r.ScreenPercentage": str(pct), "r.TSR.History.ScreenPercentage": "200",
-                "r.Tonemapper.Sharpen": str(sharpen)}
+        keys = {"r.AntiAliasingMethod": "4", "r.ScreenPercentage": str(pct),
+                "r.TSR.History.ScreenPercentage": "200", "r.Tonemapper.Sharpen": str(sharpen)}
+        if settings.quality in ("balanced", "performance"):
+            # TSR's default rejection is tuned for ~70%; aggressive ratios need the better filter
+            keys["r.TSR.RejectionAntiAliasingQuality"] = "2"
+        return keys
     return {"r.DefaultFeature.AntiAliasing": "2", "r.PostProcessAAQuality": "4", "r.TemporalAA.Upsampling": "1",
             "r.TemporalAA.Algorithm": "1", "r.TemporalAA.UpsampleFiltered": "1",
             "r.ScreenPercentage": str(pct), "r.Tonemapper.Sharpen": str(sharpen)}
+
+
+# AMD's Unreal plugin: quality modes replace r.ScreenPercentage (0 = native AA … 4 = ultra perf)
+UE_FSR_MODE = {"native": 0, "ultra": 1, "quality": 1, "balanced": 2, "performance": 3}
+UE_FSR_RATIO = {0: "1.0", 1: "1.5", 2: "1.7", 3: "2.0", 4: "3.0"}
+UE_FSR_SECTION = {"FSR3": "/Script/FFXFSR3Settings.FFXFSR3Settings",
+                  "FSR2": "/Script/FFXFSR2Settings.FFXFSR2Settings"}
+
+
+def unreal_fsr_keys(plug: str, info: detect.Info, settings: Settings) -> tuple[dict, dict]:
+    """(cvars for [SystemSettings], plugin settings for its own [/Script/…] section).
+
+    Turns on a plugin the game shipped but left off. The plugin needs temporal upsampling enabled
+    and the engine's AA set to TSR (UE5) / TAA (UE4) before it takes over the upscale pass.
+    """
+    n = UE_FSR_MODE.get(settings.quality, 1)
+    sharp = max(0.0, min(1.0, settings.sharpness))
+    pre = "r.FidelityFX." + plug
+    cvars = {
+        "r.TemporalAA.Upsampling": "1",
+        "r.AntiAliasingMethod": "4" if info.engine == "unreal5" else "2",
+        f"{pre}.Enabled": "1",
+        f"{pre}.QualityMode": str(n),
+        f"{pre}.UseNativeDX12": "1",
+        f"{pre}.Sharpness": f"{sharp:.2f}",
+        f"{pre}.DeDither": "1",
+    }
+    if plug == "FSR3":
+        # frame interpolation is a separate thing and fights lsfg-vk / MAKO pacing: leave it off
+        cvars["r.FidelityFX.FI.Enabled"] = "0"
+    plugin = {f"{pre}.Enabled": "True", f"{pre}.QualityMode": str(n), f"{pre}.UseNativeDX12": "True",
+              f"{pre}.Sharpness": f"{sharp:.2f}"}
+    if plug == "FSR3":
+        plugin["r.FidelityFX.FI.Enabled"] = "False"
+    return cvars, plugin
 
 
 def _ini_read(path: Path) -> list[str]:
@@ -242,6 +321,8 @@ def ini_restore(path: Path, section: str, prev: dict) -> None:
             if not rest or rest[0].strip().startswith("["):
                 continue
         clean.append(line)
+    while clean and not clean[-1].strip():      # and the blank line that separated it
+        clean.pop()
     path.write_text("\r\n".join(clean) + ("\r\n" if clean else ""), encoding="utf-8", errors="surrogateescape")
 
 
@@ -380,14 +461,30 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
     if "opengl" in info.notes:
         p.warn("warn_opengl")
 
-    if method == "unreal":
+    if method in ("unreal", "unreal-fsr"):
+        plug = info.ue_fsr_plugin if method == "unreal-fsr" else None
         cfg = unreal_config_dir(game, info)
-        if not cfg:
+        if method == "unreal-fsr" and not plug:
+            p.blocked = "no_ue_plugin"
+        elif not cfg:
             p.blocked = "unreal_run_once"
+        elif plug:
+            cvars, plugin_keys = unreal_fsr_keys(plug, info, settings)
+            ini = cfg / "Engine.ini"
+            p.inis = [{"path": ini, "section": "SystemSettings", "keys": cvars},
+                      {"path": ini, "section": UE_FSR_SECTION[plug], "keys": plugin_keys}]
+            p.steps.append(Step("ini", "step_unreal_fsr", {
+                "plug": "FSR 3.1" if plug == "FSR3" else "FSR 2",
+                "ratio": UE_FSR_RATIO[UE_FSR_MODE.get(settings.quality, 1)], "path": str(ini)}))
+            if "DX12" not in info.apis and "DX11/DX12" not in info.apis:
+                p.warn("warn_ue_fsr_dx12")
         else:
-            p.ini = {"path": cfg / "Engine.ini", "section": "SystemSettings", "keys": unreal_keys(info, settings)}
+            p.inis = [{"path": cfg / "Engine.ini", "section": "SystemSettings",
+                       "keys": unreal_keys(info, settings)}]
             p.steps.append(Step("ini", "step_unreal", {"pct": int(scale * 100), "path": str(cfg / "Engine.ini"),
                                                       "algo": "TSR" if info.engine == "unreal5" else "TAAU"}))
+            if info.ue_fsr_plugin:
+                p.advise("advice_ue_plugin", plug="FSR 3.1" if info.ue_fsr_plugin == "FSR3" else "FSR 2")
     elif method == "optiscaler":
         if not info.exe_dir:
             p.blocked = "no_exe"
@@ -402,18 +499,25 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
                 p.dll_overrides[name.removesuffix(".dll")] = "n,b"
                 if p.optiscaler["ini"].get("NvApi", {}).get("OverrideNvapiDll") == "true":
                     p.warn("warn_dlss_gtx")
+                if info.unreal and "XeSS" not in info.upscalers:
+                    # upstream: in UE games only the XeSS input path works, the plugin gives Opti no depth
+                    p.warn("warn_opti_unreal")
+                    if info.ue_fsr_plugin:
+                        p.advise("advice_ue_plugin", plug="FSR 3.1" if info.ue_fsr_plugin == "FSR3" else "FSR 2")
                 p.steps.append(Step("files", "step_optiscaler", {"dll": name, "dir": str(info.exe_dir),
                                                                  "inputs": ", ".join(sorted(info.upscalers))}))
-    elif method in ("gamescope-fsr", "gamescope-nis"):
+    elif method.startswith("gamescope-"):
+        filt = method.split("-", 1)[1]
         if not tools.gamescope:
             p.blocked = "need_gamescope"
+        elif tools.gamescope_filters and filt not in tools.gamescope_filters:
+            p.blocked = "gamescope_filter"
         else:
             w, h = _even(mon.width * scale), _even(mon.height * scale)
-            filt = "fsr" if method == "gamescope-fsr" else "nis"
             gs = ["gamescope", "-W", str(mon.width), "-H", str(mon.height), "-w", str(w), "-h", str(h),
                   "-r", str(round(mon.refresh)), "-f", "-F", filt]
-            # gamescope: 0 = sharpest … 20 = softest
-            gs += ["--fsr-sharpness" if filt == "fsr" else "--sharpness", str(int(round((1 - settings.sharpness) * 10)))]
+            # gamescope: 0 = sharpest … 20 = softest (--sharpness and --fsr-sharpness are one option)
+            gs += ["--sharpness", str(int(round((1 - settings.sharpness) * 10)))]
             if settings.mangohud and tools.mangohud:
                 gs.append("--mangoapp")
             gs.append("--")
@@ -422,8 +526,24 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
                 # gamescope's WSI layer crashes with any upscaling filter on the proprietary NVIDIA driver
                 # (SyncobjFdToHandle → vkImportSemaphoreFdKHR fails → segfault). Without the layer it works.
                 p.env["ENABLE_GAMESCOPE_WSI"] = "0"
-            p.steps.append(Step("launch", "step_gamescope", {"filter": filt.upper(), "w": w, "h": h,
+            p.steps.append(Step("launch", "step_gamescope", {"filter": GS_LABEL.get(filt, filt.upper()),
+                                                             "w": w, "h": h,
                                                              "W": mon.width, "H": mon.height}))
+    elif method == "mako":
+        if not tools.mako:
+            p.blocked = "need_mako"
+        else:
+            w, h = _even(mon.width * scale), _even(mon.height * scale)
+            factor = min(2.0, max(1.0, 1.0 / max(0.5, scale)))
+            p.env.update({"MAKO_ENV": "1", "MAKO_SCALING_ENABLED": "1", "MAKO_SCALING_METHOD": "mako",
+                          "MAKO_SCALING_FACTOR": f"{factor:.2f}",
+                          "MAKO_SCALING_SHARPNESS": f"{max(0.0, min(1.0, settings.sharpness)):.2f}",
+                          "MAKO_FRAME_GENERATION_PROVISIONED": "0", "MAKO_FRAME_GENERATION_ENABLED": "0"})
+            if tools.nvidia:
+                p.env["MAKO_NO_FP16"] = "1"       # Pascal/Turing: FP16 is no faster than FP32
+            p.wrappers.append([str(tools.mako_bin)])
+            p.steps.append(Step("launch", "step_mako", {"w": w, "h": h, "f": f"{factor:.2f}",
+                                                        "W": mon.width, "H": mon.height}))
     elif method == "wine-fsr":
         p.env["WINE_FULLSCREEN_FSR"] = "1"
         p.env["WINE_FULLSCREEN_FSR_STRENGTH"] = str(int(round((1 - settings.sharpness) * 5)))
@@ -444,19 +564,47 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
 
     lsfg = LSFG.get(settings.lsfg)
     if lsfg:
-        if not tools.lsfg:
+        prof, mult = lsfg
+        cap = settings.fps_cap if settings.fps_cap >= 0 else int(round(mon.refresh)) // mult
+        backend = settings.fg_backend if settings.fg_backend in ("lsfg", "mako") else fg_backend(tools, p.method)
+        if backend == "mako":
+            if not tools.mako:
+                p.warn("warn_need_mako")
+            else:
+                p.env.update({"MAKO_ENV": "1", "MAKO_FRAME_GENERATION_PROVISIONED": "1",
+                              "MAKO_FRAME_GENERATION_ENABLED": "1", "MAKO_MULTIPLIER": str(mult)})
+                if settings.lsfg != "x2":
+                    p.env["MAKO_FG_MODE"] = "performance"
+                if cap > 0:
+                    p.env["MAKO_BASE_FPS_CAP"] = str(cap)
+                if tools.nvidia:
+                    p.env.setdefault("MAKO_NO_FP16", "1")
+                if not any(w and Path(w[0]).name == "mako-launch" for w in p.wrappers):
+                    p.wrappers.append([str(tools.mako_bin)])
+                p.steps.append(Step("lsfg", "step_mako_fg", {"mult": mult, "cap": cap,
+                                                             "out": cap * mult if cap else 0,
+                                                             "perf": settings.lsfg != "x2"}))
+        elif not tools.lsfg:
             p.warn("warn_need_lsfg")
         elif not tools.lsfg_dll:
             p.warn("warn_lsfg_branch" if tools.lossless_dll_only else "warn_need_lossless")
         else:
-            prof, mult = lsfg
             p.env["LSFGVK_PROFILE"] = prof
-            cap = settings.fps_cap if settings.fps_cap >= 0 else int(round(mon.refresh)) // mult
             if cap > 0:
                 p.env["DXVK_FRAME_RATE"] = str(cap)
                 p.env["VKD3D_FRAME_RATE"] = str(cap)
             p.steps.append(Step("lsfg", "step_lsfg", {"mult": mult, "cap": cap, "out": cap * mult if cap else 0,
                                                       "perf": settings.lsfg != "x2"}))
+            if p.method == "mako":
+                p.warn("warn_mako_lsfg")        # two layers from the same lineage in one process
+
+    # the game's own resolution scale + its own TAA beats any spatial upscaler we can bolt on
+    if (p.method in ("off", "mako", "wine-fsr") or p.method.startswith("gamescope-")) \
+            and settings.quality != "native" and not info.unreal and not p.blocked:
+        if "hdrp" in info.notes or "urp" in info.notes:
+            p.advise("advice_unity", pct=int(scale * 100), rp="HDRP" if "hdrp" in info.notes else "URP")
+        elif not info.has_upscaler_inputs:
+            p.advise("advice_native_scale", pct=int(scale * 100))
 
     if settings.mangohud and tools.mangohud and not any(w and w[0] == "gamescope" for w in p.wrappers):
         p.wrappers.insert(0, ["mangohud"])
@@ -567,8 +715,10 @@ def _undo_files(rec: dict, log) -> None:
                 p.unlink()
         except OSError as e:
             log(f"! {p}: {e}")
-    ini = rec.get("ini")
-    if ini and Path(ini["path"]).exists():
+    inis = rec.get("inis") or ([rec["ini"]] if rec.get("ini") else [])   # "ini": records from ≤0.1.0
+    for ini in reversed(inis):
+        if not Path(ini["path"]).exists():
+            continue
         try:
             ini_restore(Path(ini["path"]), ini["section"], ini["prev"])
         except OSError as e:
@@ -577,11 +727,11 @@ def _undo_files(rec: dict, log) -> None:
 
 def _apply_files(plan: Plan, rec: dict, log) -> None:
     files = rec.setdefault("files", [])
-    if plan.ini:
-        path = Path(plan.ini["path"])
-        prev = ini_set(path, plan.ini["section"], plan.ini["keys"])
-        rec["ini"] = {"path": str(path), "section": plan.ini["section"], "prev": prev}
-        log(f"✓ {path}")
+    for ini in plan.inis:
+        path = Path(ini["path"])
+        prev = ini_set(path, ini["section"], ini["keys"])
+        rec.setdefault("inis", []).append({"path": str(path), "section": ini["section"], "prev": prev})
+        log(f"✓ {path} [{ini['section']}]")
     if plan.optiscaler:
         src = optiscaler_release(log)
         dst = Path(plan.optiscaler["dir"])

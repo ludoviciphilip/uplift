@@ -103,13 +103,48 @@ def lsfg_dll(steam_libs: list[Path]) -> Path | None:
     return None
 
 
+GS_FILTERS = ("linear", "nearest", "fsr", "nis", "pixel", "sgsr")
+
+
+@lru_cache(maxsize=1)
+def gamescope_filters() -> tuple[str, ...]:
+    """Upscale filters this gamescope build accepts, parsed from its own --help.
+
+    'sgsr' (Snapdragon Game Super Resolution 1 + RCAS) only exists in recent builds, so we ask
+    instead of guessing. An unparseable help text falls back to the filters every build has had.
+    """
+    if not shutil.which("gamescope"):
+        return ()
+    try:
+        r = subprocess.run(["gamescope", "--help"], capture_output=True, text=True, timeout=5)
+        txt = (r.stdout or "") + (r.stderr or "")
+    except (OSError, subprocess.TimeoutExpired):
+        txt = ""
+    mt = re.search(r"--filter.*?\n(?:.*\n){0,4}", txt)
+    hay = (mt.group(0) if mt else txt).lower()
+    found = tuple(f for f in GS_FILTERS if re.search(rf"\b{f}\b", hay))
+    return found if "fsr" in found else ("linear", "nearest", "fsr", "nis")
+
+
+def mako_launch() -> Path | None:
+    """MAKO Renderer's launch wrapper (Vulkan layer for scaling + frame generation)."""
+    p = shutil.which("mako-launch")
+    if p:
+        return Path(p)
+    p = Path.home() / ".local" / "bin" / "mako-launch"
+    return p if p.is_file() else None
+
+
 @dataclass
 class Tools:
     gamescope: bool
+    gamescope_filters: tuple
     vkbasalt: bool
     lsfg: bool
     lsfg_dll: Path | None
     lossless_dll_only: bool      # Lossless Scaling installed but not on the lsfg-vk beta branch
+    mako: bool
+    mako_bin: Path | None
     mangohud: bool
     gamemode: bool
     nvidia: bool
@@ -118,6 +153,8 @@ class Tools:
     def as_dict(self) -> dict:
         d = dict(self.__dict__)
         d["lsfg_dll"] = str(self.lsfg_dll) if self.lsfg_dll else None
+        d["mako_bin"] = str(self.mako_bin) if self.mako_bin else None
+        d["gamescope_filters"] = ", ".join(self.gamescope_filters)
         return d
 
 
@@ -135,12 +172,16 @@ def tools(steam_libs: list[Path]) -> Tools:
     dll = lsfg_dll(steam_libs)
     ls_plain = any((lib / "common" / "Lossless Scaling" / "Lossless.dll").is_file() for lib in steam_libs)
     gpu = gpu_name()
+    mako = mako_launch()
     return Tools(
         gamescope=bool(shutil.which("gamescope")),
+        gamescope_filters=gamescope_filters(),
         vkbasalt=_layer_installed("vkBasalt*.json"),
         lsfg=_layer_installed("VkLayer_LSFGVK*.json") or _layer_installed("VkLayer_LS_frame_generation*.json"),
         lsfg_dll=dll,
         lossless_dll_only=ls_plain and dll is None,
+        mako=bool(mako),
+        mako_bin=mako,
         mangohud=bool(shutil.which("mangohud")),
         gamemode=bool(shutil.which("gamemoderun")),
         nvidia="nvidia" in gpu.lower() or "geforce" in gpu.lower() or os.path.exists("/proc/driver/nvidia"),

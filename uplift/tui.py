@@ -19,6 +19,7 @@ from .library import Library
 
 QUALITIES = list(core.QUALITY)
 LSFG_KEYS = list(core.LSFG)
+FGB_KEYS = list(core.FG_BACKENDS)
 
 
 if App is not None:
@@ -99,6 +100,10 @@ if App is not None:
                     with Horizontal(classes="row"):
                         yield Label(t("framegen"))
                         yield Select([(t("fg_" + k), k) for k in LSFG_KEYS], id="lsfg", allow_blank=False, value="off")
+                    with Horizontal(classes="row"):
+                        yield Label(t("fg_backend"))
+                        yield Select([(t("fgb_" + k), k) for k in FGB_KEYS], id="fgb", allow_blank=False,
+                                     value="auto")
                     for sid, key in (("cas", "cas"), ("gamemode", "gamemode"), ("mangohud", "mangohud")):
                         with Horizontal(classes="row"):
                             yield Label(t(key))
@@ -168,6 +173,7 @@ if App is not None:
             mons = [m.name for m in system.monitors()]
             self.query_one("#monitor", Select).value = s.monitor if s.monitor in mons else system.best_monitor().name
             self.query_one("#lsfg", Select).value = s.lsfg
+            self.query_one("#fgb", Select).value = s.fg_backend if s.fg_backend in FGB_KEYS else "auto"
             self.query_one("#cas", Switch).value = s.cas
             self.query_one("#gamemode", Switch).value = s.gamemode
             self.query_one("#mangohud", Switch).value = s.mangohud
@@ -181,6 +187,7 @@ if App is not None:
             s.sharpness = float(self.query_one("#sharpness", Select).value)
             s.monitor = self.query_one("#monitor", Select).value
             s.lsfg = self.query_one("#lsfg", Select).value
+            s.fg_backend = self.query_one("#fgb", Select).value
             s.cas = self.query_one("#cas", Switch).value
             s.gamemode = self.query_one("#gamemode", Switch).value
             s.mangohud = self.query_one("#mangohud", Switch).value
@@ -200,8 +207,8 @@ if App is not None:
             if p.blocked:
                 lines.append(f"[red]✗ {t('blocked_' + p.blocked)}[/]")
             for st in p.steps:
-                lines.append(f"[yellow]! {t(st.text, **st.args)}[/]" if st.kind == "warn"
-                             else f"[green]✓[/] {t(st.text, **st.args)}")
+                mark = {"warn": "[yellow]![/]", "advice": "[cyan]ℹ[/]"}.get(st.kind, "[green]✓[/]")
+                lines.append(f"{mark} {t(st.text, **st.args)}")
             for f in core.normalize(self.entry.launch)[1]:
                 lines.append(f"[cyan]✎ {t(f)}[/]")
             self.query_one("#plan", Static).update("\n".join(lines))

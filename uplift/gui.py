@@ -17,6 +17,7 @@ from .library import Entry, Library  # noqa: E402
 APP_ID = "io.github.ludoviciphilip.Uplift"
 QUALITIES = list(core.QUALITY)
 LSFG_KEYS = list(core.LSFG)
+FGB_KEYS = list(core.FG_BACKENDS)
 
 CSS = b"""
 .hero-title { font-size: 26px; font-weight: 800; color: white; text-shadow: 0 2px 8px rgba(0,0,0,.8); }
@@ -227,11 +228,14 @@ class Window(Adw.ApplicationWindow):
         g = Adw.PreferencesGroup(title=t("detected"))
         i = e.info
         eng = i.engine + (f" ({', '.join(n for n in i.notes if n.startswith('ue-'))})" if i.unreal else "")
-        for k, v in ((t("platform"), t("native_linux") if i.platform == "linux" else t("windows_proton")),
-                     (t("engine"), eng if i.engine != "unknown" else t("unknown")),
-                     (t("api"), ", ".join(i.apis) or t("unknown")),
-                     (t("upscalers"), ", ".join(sorted(i.upscalers)) or t("none")),
-                     (t("anticheat"), ", ".join(i.anticheat) or t("none"))):
+        props = [(t("platform"), t("native_linux") if i.platform == "linux" else t("windows_proton")),
+                 (t("engine"), eng if i.engine != "unknown" else t("unknown")),
+                 (t("api"), ", ".join(i.apis) or t("unknown")),
+                 (t("upscalers"), ", ".join(sorted(i.upscalers)) or t("none"))]
+        if i.unreal:
+            props.append((t("ue_plugins"), ", ".join(i.ue_plugins) or t("none")))
+        props.append((t("anticheat"), ", ".join(i.anticheat) or t("none")))
+        for k, v in props:
             row = Adw.ActionRow(title=k, subtitle=v, subtitle_selectable=True)
             row.add_css_class("property")
             g.add(row)
@@ -266,10 +270,14 @@ class Window(Adw.ApplicationWindow):
         self.lsfg_row = Adw.ComboRow(title=t("framegen"), subtitle=t("framegen_sub"),
                                      model=Gtk.StringList.new([t("fg_" + k) for k in LSFG_KEYS]))
         self.lsfg_row.set_selected(LSFG_KEYS.index(self.settings.lsfg) if self.settings.lsfg in LSFG_KEYS else 0)
+        self.fgb_row = Adw.ComboRow(title=t("fg_backend"), subtitle=t("fg_backend_sub"),
+                                    model=Gtk.StringList.new([t("fgb_" + k) for k in FGB_KEYS]))
+        self.fgb_row.set_selected(FGB_KEYS.index(self.settings.fg_backend)
+                                  if self.settings.fg_backend in FGB_KEYS else 0)
         self.cas_row = Adw.SwitchRow(title=t("cas"), subtitle=t("cas_sub"), active=self.settings.cas)
         self.gm_row = Adw.SwitchRow(title=t("gamemode"), subtitle=t("gamemode_sub"), active=self.settings.gamemode)
         self.mh_row = Adw.SwitchRow(title=t("mangohud"), subtitle=t("mangohud_sub"), active=self.settings.mangohud)
-        for r in (self.lsfg_row, self.cas_row, self.gm_row, self.mh_row):
+        for r in (self.lsfg_row, self.fgb_row, self.cas_row, self.gm_row, self.mh_row):
             g.add(r)
         box.append(g)
 
@@ -287,6 +295,7 @@ class Window(Adw.ApplicationWindow):
 
         for r, sig in ((self.method_row, "notify::selected"), (self.quality_row, "notify::selected"),
                        (self.mon_row, "notify::selected"), (self.lsfg_row, "notify::selected"),
+                       (self.fgb_row, "notify::selected"),
                        (self.sharp_row, "notify::value"), (self.cas_row, "notify::active"),
                        (self.gm_row, "notify::active"), (self.mh_row, "notify::active")):
             r.connect(sig, self._changed)
@@ -310,6 +319,7 @@ class Window(Adw.ApplicationWindow):
         s.sharpness = round(self.sharp_row.get_value(), 2)
         s.monitor = self.mon_names[self.mon_row.get_selected()] if self.mon_names else ""
         s.lsfg = LSFG_KEYS[self.lsfg_row.get_selected()]
+        s.fg_backend = FGB_KEYS[self.fgb_row.get_selected()]
         s.cas = self.cas_row.get_active()
         s.gamemode = self.gm_row.get_active()
         s.mangohud = self.mh_row.get_active()
@@ -321,7 +331,9 @@ class Window(Adw.ApplicationWindow):
         self.settings = self._read_settings()
         meth = self.settings.method if self.settings.method != "auto" else self.entry.recommended
         self.quality_row.set_sensitive(meth not in ("off",))
-        self.mon_row.set_sensitive(meth.startswith("gamescope") or meth == "wine-fsr" or self.settings.lsfg != "off")
+        self.mon_row.set_sensitive(meth.startswith("gamescope") or meth in ("wine-fsr", "mako")
+                                   or self.settings.lsfg != "off")
+        self.fgb_row.set_sensitive(self.settings.lsfg != "off")
         self.plan = self.lib.plan(self.entry, self.settings)
         self.launch_label.set_label(self.plan.launch_options or "—")
         while (r := self.plan_rows.get_row_at_index(0)) is not None:
@@ -330,8 +342,9 @@ class Window(Adw.ApplicationWindow):
         if self.plan.blocked:
             items.append(("dialog-error-symbolic", t("blocked_" + self.plan.blocked), True))
         for st in self.plan.steps:
-            items.append(("dialog-warning-symbolic" if st.kind == "warn" else "emblem-ok-symbolic",
-                          t(st.text, **st.args), st.kind == "warn"))
+            icon = {"warn": "dialog-warning-symbolic", "advice": "dialog-information-symbolic"}.get(
+                st.kind, "emblem-ok-symbolic")
+            items.append((icon, t(st.text, **st.args), st.kind == "warn"))
         for f in core.normalize(self.entry.launch)[1]:
             items.append(("document-edit-symbolic", t(f), False))
         for icon, text, warn in items:
@@ -405,10 +418,14 @@ class Window(Adw.ApplicationWindow):
         g = Adw.PreferencesGroup(description=f"GPU: {self.lib.tools.gpu}")
         tl = self.lib.tools
         status = {"gamescope": tl.gamescope, "vkBasalt": tl.vkbasalt, "lsfg-vk": tl.lsfg,
-                  "Lossless Scaling (lsfg-vk)": bool(tl.lsfg_dll), "MangoHud": tl.mangohud, "GameMode": tl.gamemode}
+                  "Lossless Scaling (lsfg-vk)": bool(tl.lsfg_dll), "MAKO Renderer": tl.mako,
+                  "MangoHud": tl.mangohud, "GameMode": tl.gamemode}
         miss = self.lib.missing_tools()
+        hints = {"MAKO Renderer": "github.com/eugeniosegala/MAKO/releases",
+                 "Lossless Scaling (lsfg-vk)": "Steam → Lossless Scaling → Betas → lsfg-vk"}
         for name, ok in status.items():
-            row = Adw.ActionRow(title=name, subtitle="" if ok else t("install_hint", cmd=miss.get(name, "—")),
+            cmd = miss.get(name) or hints.get(name, "—")
+            row = Adw.ActionRow(title=name, subtitle="" if ok else t("install_hint", cmd=cmd),
                                 subtitle_selectable=True)
             row.add_suffix(Gtk.Image(icon_name="emblem-ok-symbolic" if ok else "dialog-warning-symbolic"))
             g.add(row)

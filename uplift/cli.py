@@ -17,14 +17,15 @@ def _fmt_info(e) -> list[str]:
         + (f"  [{e.compat}]" if e.compat else ""),
         f"  {t('engine')}: {i.engine}" + (f" ({i.ue_project})" if i.ue_project else ""),
         f"  {t('api')}: {', '.join(i.apis) or t('unknown')}",
-        f"  {t('upscalers')}: {', '.join(sorted(i.upscalers)) or t('none')}",
+        f"  {t('upscalers')}: {', '.join(sorted(i.upscalers)) or t('none')}"
+        + (f"  [{t('ue_plugins')}: {', '.join(i.ue_plugins)}]" if i.ue_plugins else ""),
         f"  {t('anticheat')}: {', '.join(i.anticheat) or t('none')}",
     ]
 
 
 def _settings_from_args(e, lib, a) -> core.Settings:
     s = e.settings(lib.tools)
-    for k in ("method", "quality", "sharpness", "monitor", "lsfg", "fps_cap"):
+    for k in ("method", "quality", "sharpness", "monitor", "lsfg", "fg_backend", "fps_cap"):
         v = getattr(a, k, None)
         if v is not None:
             setattr(s, k, v)
@@ -40,7 +41,7 @@ def _print_plan(p, e):
     if p.blocked:
         print(f"  ✗ {t('blocked_' + p.blocked)}")
     for st in p.steps:
-        mark = "!" if st.kind == "warn" else "•"
+        mark = {"warn": "!", "advice": "i"}.get(st.kind, "•")
         print(f"  {mark} {t(st.text, **st.args)}")
     _, fixes = core.normalize(e.launch)
     for f in fixes:
@@ -65,6 +66,7 @@ def main(argv=None):
         sp.add_argument("--sharpness", type=float)
         sp.add_argument("--monitor")
         sp.add_argument("--lsfg", choices=list(core.LSFG))
+        sp.add_argument("--fg-backend", dest="fg_backend", choices=list(core.FG_BACKENDS))
         sp.add_argument("--fps-cap", dest="fps_cap", type=int)
         sp.add_argument("--cas", action=argparse.BooleanOptionalAction, default=None)
         sp.add_argument("--gamemode", action=argparse.BooleanOptionalAction, default=None)

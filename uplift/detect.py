@@ -41,6 +41,17 @@ API_DLLS = {"d3d12.dll": "DX12", "d3d11.dll": "DX11", "d3d10.dll": "DX10", "d3d1
             "d3d9.dll": "DX9", "d3d8.dll": "DX8", "vulkan-1.dll": "Vulkan", "opengl32.dll": "OpenGL",
             "ddraw.dll": "DirectDraw"}
 
+# Unreal plugins a game may ship but leave switched off in its menu. Matched against the directory
+# names under a 'Plugins' folder and against binary names (FFXFSR3Api.dll, …).
+UE_PLUGIN_DIRS = {"fsr3": "FSR3", "ffxfsr3": "FSR3", "fidelityfxsuperresolution3": "FSR3",
+                  "fsr2": "FSR2", "ffxfsr2": "FSR2", "fidelityfxsuperresolution2": "FSR2",
+                  "dlss": "DLSS", "nvidiadlss": "DLSS", "streamline": "DLSS",
+                  "xess": "XeSS", "intelxess": "XeSS"}
+UE_PLUGIN_FILES = {"ffxfsr3": "FSR3", "fsr3settings": "FSR3", "ffxfsr2": "FSR2", "fsr2settings": "FSR2"}
+# Unity render pipelines: HDRP/URP have their own resolution-scale + TAA in the game's menu
+UNITY_PIPELINES = {"unity.renderpipelines.highdefinition.runtime.dll": "hdrp",
+                   "unity.renderpipelines.universal.runtime.dll": "urp"}
+
 MAX_FILES = 40000
 
 
@@ -53,6 +64,7 @@ class Info:
     ue_project: str | None = None        # Unreal project name (for config paths)
     apis: list[str] = field(default_factory=list)
     upscalers: dict[str, list[Path]] = field(default_factory=dict)
+    ue_plugins: list[str] = field(default_factory=list)   # upscaler plugins shipped with the build
     anticheat: list[str] = field(default_factory=list)
     proxies: list[str] = field(default_factory=list)   # proxy DLL names already next to the exe
     notes: list[str] = field(default_factory=list)
@@ -65,11 +77,20 @@ class Info:
     def unreal(self) -> bool:
         return self.engine.startswith("unreal")
 
+    @property
+    def ue_fsr_plugin(self) -> str | None:
+        """'FSR3' / 'FSR2' when the build ships AMD's Unreal plugin (even if its menu hides it)."""
+        for name in ("FSR3", "FSR2"):
+            if name in self.ue_plugins:
+                return name
+        return None
+
     def summary(self) -> dict:
         return {
             "platform": self.platform, "exe": str(self.exe) if self.exe else None, "engine": self.engine,
             "ue_project": self.ue_project, "apis": self.apis, "upscalers": sorted(self.upscalers),
-            "anticheat": self.anticheat, "proxies": self.proxies, "notes": self.notes,
+            "ue_plugins": self.ue_plugins, "anticheat": self.anticheat, "proxies": self.proxies,
+            "notes": self.notes,
         }
 
 
@@ -205,12 +226,24 @@ def inspect(game: Game) -> Info:
     for dp, f in _walk(root, dirs_seen=dirs_seen):
         fl = f.lower()
         p = dp / f
-        for part in dp.relative_to(root).parts:
-            dirs_seen.add(part.lower())
+        rel = [part.lower() for part in dp.relative_to(root).parts]
+        dirs_seen.update(rel)
+        if "plugins" in rel:                     # <…>/Plugins/<Vendor>/<PluginName>/…
+            for seg in rel[rel.index("plugins") + 1:][:2]:
+                name = UE_PLUGIN_DIRS.get(re.sub(r"[^a-z0-9]", "", seg))
+                if name and name not in info.ue_plugins:
+                    info.ue_plugins.append(name)
+        if fl.endswith(".dll"):
+            key = re.sub(r"[^a-z0-9]", "", fl.removesuffix(".dll"))
+            for mark, name in UE_PLUGIN_FILES.items():
+                if mark in key and name not in info.ue_plugins:
+                    info.ue_plugins.append(name)
         if fl in UPSCALER_FILES:
             info.upscalers.setdefault(UPSCALER_FILES[fl], []).append(p)
         if fl in ANTICHEAT_FILES and ANTICHEAT_FILES[fl] not in info.anticheat:
             info.anticheat.append(ANTICHEAT_FILES[fl])
+        if fl in UNITY_PIPELINES and UNITY_PIPELINES[fl] not in info.notes:
+            info.notes.append(UNITY_PIPELINES[fl])
         if fl == "unityplayer.dll" or fl == "globalgamemanagers":
             has_unity = True
         if fl.endswith(".exe") and not SKIP_EXE.search(fl):
@@ -286,4 +319,12 @@ def inspect(game: Game) -> Info:
 
     if "OpenGL" in info.apis and "Vulkan" not in info.apis and not any(a.startswith("DX") for a in info.apis):
         info.notes.append("opengl")
+    if info.unreal:
+        # the Unreal plugins ship these runtimes; finding one means the plugin is in the build even
+        # when nothing in the game's menu exposes it
+        for key, plug in (("FSR3.1", "FSR3"), ("FSR2", "FSR2"), ("DLSS", "DLSS"), ("XeSS", "XeSS")):
+            if key in info.upscalers and plug not in info.ue_plugins:
+                info.ue_plugins.append(plug)
+    else:
+        info.ue_plugins = []
     return info

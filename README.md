@@ -17,9 +17,21 @@ Uplift reads your Steam library, inspects every installed game (engine, graphics
 | The game has… | Uplift does | Quality |
 |---|---|---|
 | DLSS, XeSS or FSR 2/3 | Installs **[OptiScaler](https://github.com/optiscaler/OptiScaler)** and swaps it for **FSR 3.1** (works on any GPU) | Real temporal upscaling |
-| Unreal Engine 4/5, no upscaler in the menu | Enables the engine's own **TAAU (UE4) / TSR (UE5)** via `Engine.ini` | Temporal — close to FSR 2 |
-| Nothing | **gamescope + FSR 1 or NIS** at the resolution you pick, with tuned sharpness | Spatial |
-| Any of the above | Optional **vkBasalt CAS** sharpening, **lsfg-vk** frame generation (Lossless Scaling), GameMode, MangoHud | |
+| AMD's **FSR 3/2 plugin for Unreal** in the build, switched off | Turns the plugin on through `Engine.ini` (`r.FidelityFX.FSR3.*`) at the ratio you pick | Real temporal upscaling |
+| Unreal Engine 4/5, no upscaler at all | Enables the engine's own **TAAU (UE4) / TSR (UE5)**, with the rejection filter tuned for low ratios | Temporal — close to FSR 2 |
+| Nothing | **gamescope + SGSR 1 / FSR 1 / NIS**, or the **MAKO Scaler** Vulkan layer, at the resolution you pick | Spatial |
+| Nothing, but its own menu has a render scale | Says so: the game's own scale + its own TAA beats anything we can bolt on | Temporal (the engine's) |
+| Any of the above | Optional **vkBasalt CAS** sharpening, frame generation (**lsfg-vk** or **MAKO FG**), GameMode, MangoHud | |
+
+### Why not "FSR 2/3 in every game"?
+
+FSR 1, NIS and SGSR 1 are *spatial*: a finished frame goes in, a bigger one comes out, so they work
+anywhere. FSR 2/3 are *temporal* — AMD's own docs require per-pixel motion vectors, the depth buffer
+and sub-pixel jitter injected into the camera, all of which exist only inside the game's renderer.
+That's why [gamescope can't do it](https://github.com/ValveSoftware/gamescope/issues/615) and why
+OptiScaler needs a game that already ships a temporal upscaler to intercept. What Uplift can do is
+make sure you get the *best path that game actually supports* — and frame generation, which only
+needs two finished frames, really does work in anything.
 
 It also writes the Steam **launch options** for you: Steam keeps them in a file it rewrites while running, so Uplift closes Steam, saves them and reopens it. Your own launch options are kept (env vars, wrappers, game arguments) and common mistakes are fixed (`%%command`, `gamemode` instead of `gamemoderun`).
 
@@ -45,8 +57,8 @@ Needs Python 3.10+.
 ```bash
 uplift list                                   # library + recommendation per game
 uplift show "escape the backrooms"            # detection + plan
-uplift plan 374320 --method gamescope-fsr --quality quality --lsfg x2-perf   # dry run
-uplift apply 374320 --lsfg x2-perf -y         # apply (restarts Steam if it's open)
+uplift plan 374320 --method gamescope-sgsr --quality quality --lsfg x2-perf  # dry run
+uplift apply 374320 --lsfg x2-perf --fg-backend mako -y   # apply (restarts Steam if it's open)
 uplift undo 374320 -y
 uplift doctor                                 # tools, monitors, GPU
 ```
@@ -56,8 +68,10 @@ uplift doctor                                 # tools, monitors, GPU
 - **OptiScaler path is experimental**: tested end-to-end on a synthetic library (install → re-apply → byte-identical undo), not yet on many real DLSS/FSR2 games. Reports welcome!
 - **Anti-cheat** (EasyAntiCheat, BattlEye…): Uplift never drops DLLs into those games.
 - **OptiScaler on NVIDIA GTX** with DLSS-only games is experimental (GPU spoofing + fakenvapi). Games with FSR 2/XeSS inputs work without it.
-- **Unreal**: run the game once so it creates its config folder.
-- **lsfg-vk**: Uplift caps the game at refresh ÷ multiplier (`DXVK_FRAME_RATE`/`VKD3D_FRAME_RATE`) so generated frames land on the display's refresh.
+- **Unreal**: run the game once so it creates its config folder. OptiScaler is *not* recommended for Unreal games unless they ship XeSS — upstream only supports that input path there, so Uplift warns and points at the Unreal methods instead.
+- **gamescope SGSR 1** needs a recent build; Uplift parses `gamescope --help` and greys the option out when your build lacks the `sgsr` filter.
+- **[MAKO Renderer](https://github.com/eugeniosegala/MAKO)** (optional, install from its releases) is an alternative to both: its scaler and frame generator are a Vulkan layer, so no compositor is involved and `Lossless.dll` isn't required. Uplift drives it per game with `MAKO_ENV=1` + `mako-launch`, no TOML editing. It's AMD/RADV-first; NVIDIA is community-tested.
+- **Frame generation**: `--fg-backend auto` uses lsfg-vk when Lossless Scaling is installed, otherwise MAKO FG. Uplift caps the game at refresh ÷ multiplier (`DXVK_FRAME_RATE`/`VKD3D_FRAME_RATE`, or `MAKO_BASE_FPS_CAP`) so generated frames land on the display's refresh.
 - Uplift doesn't redistribute OptiScaler; it downloads the official release from GitHub.
 
 ## Tests
@@ -66,7 +80,7 @@ uplift doctor                                 # tools, monitors, GPU
 python3 -m unittest discover -s tests -v
 ```
 
-Builds a fake Steam library (Unreal game, DLSS+FSR2 game, DX11 game, anti-cheat game), applies, re-applies and undoes, and checks every file is byte-identical afterwards.
+Builds a fake Steam library (Unreal 4 game, UE5 game with AMD's FSR3 plugin shipped-but-off, DLSS+FSR2 game, DX11 game, anti-cheat game), applies, re-applies and undoes, and checks every file is byte-identical afterwards.
 
 ## Alternatives / comparison
 

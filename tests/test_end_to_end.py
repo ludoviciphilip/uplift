@@ -100,6 +100,17 @@ class EndToEnd(unittest.TestCase):
         pe_exe(sa / "common/Prot/Prot.exe", ["d3d12.dll"])
         (sa / "common/Prot/nvngx_dlss.dll").write_bytes(b"x")
         (sa / "common/Prot/EasyAntiCheat").mkdir()
+        # Unreal 5 game that ships AMD's FSR3 plugin but hides it (no menu entry)
+        acf(sa, "500", "UE5 Game", "UE5Game")
+        pe_exe(sa / "common/UE5Game/MyProj/Binaries/Win64/MyProj-Win64-Shipping.exe", ["d3d12.dll"],
+               "++UE5+Release-5.3".encode("utf-16-le"))
+        (sa / "common/UE5Game/Engine/Binaries").mkdir(parents=True)
+        plug = sa / "common/UE5Game/MyProj/Plugins/Marketplace/FSR3/Content"
+        plug.mkdir(parents=True)
+        (plug / "dummy.uasset").write_bytes(b"z")
+        cfg5 = sa / "compatdata/500/pfx/drive_c/users/steamuser/AppData/Local/MyProj/Saved/Config/Windows"
+        cfg5.mkdir(parents=True)
+        (cfg5 / "Engine.ini").write_text("[SystemSettings]\r\nr.ScreenPercentage=100\r\n")
         # a tool that must be hidden
         acf(sa, "1493710", "Proton Experimental", "Proton - Experimental")
         (sa / "common/Proton - Experimental").mkdir()
@@ -107,9 +118,11 @@ class EndToEnd(unittest.TestCase):
         (s / "userdata/12345/config/localconfig.vdf").write_text(vdf.dumps({"UserLocalConfigStore": {"Software": {"Valve": {"Steam": {"apps": {"999": {"LastPlayed": "1"}}}}}}}))
         steam.set_launch_options(steam.find_steam(), {"300": "gamemode %%command", "100": "MANGOHUD=1 %command% -dx12"})
         cls.root = steam.find_steam()
-        cls.before = {d: tree_hash(sa / "common" / d) for d in ("UnrealGame", "UpGame", "Plain")}
+        cls.before = {d: tree_hash(sa / "common" / d) for d in ("UnrealGame", "UpGame", "Plain", "UE5Game")}
         cls.ini_before = (cfg / "Engine.ini").read_bytes()
         cls.cfg = cfg
+        cls.cfg5 = cfg5
+        cls.ini5_before = (cfg5 / "Engine.ini").read_bytes()
 
     @classmethod
     def tearDownClass(cls):
@@ -211,6 +224,83 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual((w, h), (round(W / 1.5 / 2) * 2, round(H / 1.5 / 2) * 2))
         lib.tools.nvidia = False
         self.assertNotIn("ENABLE_GAMESCOPE_WSI", lib.plan(e, s).env)
+
+    def test_3c_gamescope_sgsr(self):
+        lib = Library()
+        lib.load()
+        lib.tools.gamescope = True
+        lib.tools.gamescope_filters = ("linear", "nearest", "fsr", "nis", "pixel", "sgsr")
+        e = lib.get("300")
+        s = e.settings(lib.tools)
+        s.method, s.monitor = "gamescope-sgsr", ""
+        p = lib.plan(e, s)
+        gs = p.wrappers[-1]
+        self.assertEqual(gs[gs.index("-F") + 1], "sgsr")
+        self.assertIn("--sharpness", gs)
+        self.assertEqual(e.recommended, "gamescope-sgsr")
+        # an older build without the filter must say so instead of launching something broken
+        lib.tools.gamescope_filters = ("linear", "nearest", "fsr", "nis")
+        self.assertEqual(lib.plan(e, s).blocked, "gamescope_filter")
+        self.assertEqual(core.recommend(e.info, lib.tools), "gamescope-fsr")
+
+    def test_3d_mako(self):
+        lib = Library()
+        lib.load()
+        lib.tools.mako, lib.tools.mako_bin = True, TMP / "mako-launch"
+        lib.tools.gamescope, lib.tools.lsfg, lib.tools.lsfg_dll = False, False, None
+        e = lib.get("300")
+        s = e.settings(lib.tools)
+        s.method, s.quality, s.monitor, s.lsfg = "mako", "quality", "", "x2"
+        p = lib.plan(e, s)
+        self.assertEqual(p.env["MAKO_SCALING_METHOD"], "mako")
+        self.assertEqual(p.env["MAKO_SCALING_FACTOR"], "1.50")
+        self.assertEqual(p.env["MAKO_SCALING_ENABLED"], "1")
+        # frame generation on the same layer, not lsfg-vk chained behind it
+        self.assertEqual(p.env["MAKO_FRAME_GENERATION_ENABLED"], "1")
+        self.assertEqual(p.env["MAKO_MULTIPLIER"], "2")
+        self.assertNotIn("LSFGVK_PROFILE", p.env)
+        self.assertEqual([w for w in p.wrappers if "mako-launch" in w[0]], [[str(TMP / "mako-launch")]])
+        self.assertIn("MAKO_ENV=1", p.launch_options)
+        self.assertEqual(core.recommend(e.info, lib.tools), "mako")
+        # frame generation through MAKO while gamescope does the upscale: both wrappers, in order
+        lib.tools.gamescope, lib.tools.gamescope_filters = True, ("linear", "fsr", "nis")
+        s.method, s.fg_backend = "gamescope-fsr", "mako"
+        opts = lib.plan(e, s).launch_options
+        self.assertLess(opts.index("gamescope"), opts.index("mako-launch"))
+        self.assertLess(opts.index("mako-launch"), opts.index("%command%"))
+
+    def test_3e_unreal_fsr_plugin(self):
+        lib = Library()
+        lib.load()
+        e = lib.get("500")
+        self.assertEqual(e.info.engine, "unreal5")
+        self.assertEqual(e.info.ue_plugins, ["FSR3"])
+        self.assertEqual(e.recommended, "unreal-fsr")
+        s = e.settings(lib.tools)
+        s.method, s.quality = "unreal-fsr", "balanced"
+        core.apply(self.root, [lib.plan(e, s)], log=lambda *_: None)
+        ini = (self.cfg5 / "Engine.ini").read_text()
+        self.assertIn("r.FidelityFX.FSR3.Enabled=1", ini)
+        self.assertIn("r.FidelityFX.FSR3.QualityMode=2", ini)      # balanced → 1.7×
+        self.assertIn("r.FidelityFX.FI.Enabled=0", ini)
+        self.assertIn("r.AntiAliasingMethod=4", ini)
+        self.assertIn("[/Script/FFXFSR3Settings.FFXFSR3Settings]", ini)
+        self.assertIn("r.FidelityFX.FSR3.Enabled=True", ini)
+        self.assertIn("r.ScreenPercentage=100", ini)               # left alone: the plugin owns the ratio
+        core.apply(self.root, [lib.plan(e, s)], log=lambda *_: None)   # idempotent
+        self.assertEqual((self.cfg5 / "Engine.ini").read_text().count("r.FidelityFX.FSR3.QualityMode"), 2)
+        core.undo(self.root, ["500"], log=lambda *_: None)
+        self.assertEqual((self.cfg5 / "Engine.ini").read_bytes(), self.ini5_before)
+        self.assertEqual(tree_hash(self.root.steamapps / "common/UE5Game"), self.before["UE5Game"])
+
+    def test_3f_optiscaler_unreal_guard(self):
+        # a UE game whose only input is FSR2: OptiScaler's UE path doesn't work, so don't suggest it
+        info = detect.Info(platform="windows", engine="unreal5", upscalers={"FSR2": []}, ue_plugins=["FSR2"])
+        self.assertFalse(core.opti_fits(info))
+        lib = Library()
+        self.assertEqual(core.recommend(info, lib.tools), "unreal-fsr")
+        info.upscalers["XeSS"] = []
+        self.assertTrue(core.opti_fits(info))
 
     def test_4_pe_parser_real_dll(self):
         # sanity on a real Windows binary if Proton is around
