@@ -46,6 +46,7 @@ EN = {
     "step_winefsr": "Proton-GE FSR 1: pick {w}×{h} (or similar) in the game's settings, fullscreen",
     "step_cas": "vkBasalt CAS sharpening ({s:.2f})",
     "step_lsfg": "lsfg-vk {mult}×: game capped at {cap} fps → {out} fps shown",
+    "step_measure": "MangoHud logs the frame times of this session, so Optimize has real numbers",
     "step_mako_fg": "MAKO FG {mult}×: game capped at {cap} fps → {out} fps shown",
     "advice_native_scale": "This game has no upscaler to hook: check its own graphics menu first — an "
                            "internal resolution scale of ~{pct}% plus the game's own TAA beats any "
@@ -66,6 +67,8 @@ EN = {
                              "which one it opens on, so check that the game really lands on {mon} "
                              "({W}×{H}) — on another screen the image is scaled twice and you lose "
                              "the benefit",
+    "warn_measure_hud": "The overlay will appear: MangoHud writes no log with it off, so measuring "
+                        "means seeing it (turn off 'Measure' to play without it)",
     "warn_need_mako": "MAKO Renderer is not installed",
     "warn_mako_lsfg": "MAKO and lsfg-vk are both Vulkan layers of the same lineage — prefer MAKO FG here",
     "warn_opti_unreal": "Unreal game without XeSS: OptiScaler usually breaks the upscale here (the UE "
@@ -81,6 +84,26 @@ EN = {
     "blocked_no_ue_plugin": "This build doesn't ship AMD's FSR plugin for Unreal",
     "fix_command_typo": "Fixed a typo in %command%",
     "fix_gamemode": "'gamemode' → 'gamemoderun'",
+    "optimize": "Optimize", "measure": "Measure frame times",
+    "measure_sub": "Needed by Optimize; shows the MangoHud overlay",
+    "target": "Goal", "tg_quality": "Image quality", "tg_balanced": "Balanced",
+    "tg_performance": "Performance / lowest latency", "tg_fps60": "60 fps at the best quality (may use FG)",
+    "opt_filled": "Filled in for {target} — review and press Apply",
+    "why_caps": "{gpu} · {vram} GB · class {cls} · FP16: {fp16} · packed int8 (XeSS): {dp4a}",
+    "why_caps_guess": "Vulkan capabilities unavailable: VRAM came from the GPU name, so treat the "
+                      "starting point as a rough guess",
+    "why_no_xess": "No packed int8 acceleration: FSR 3.1 is the better swap here, not XeSS",
+    "why_measured": "Measured: {avg} fps average, {low} fps 1% low → about {est} fps at '{q}'",
+    "why_estimate": "No measurement yet: estimated {est} fps from a {mpix} MP budget. Play a few "
+                    "minutes and press Optimize again — it then uses your own frame times",
+    "why_capped": "The measured run sat at its {cap} fps cap, so it only proves the floor",
+    "why_fg": "Frame generation {mult}×: about {est} fps rendered against a {want} fps goal",
+    "why_fg_trade": "Frame generation 2× pays for '{q}': the GPU only has to render half of the "
+                    "{want} fps, and the rest of the budget goes into resolution",
+    "why_fg_anticheat": "Anti-cheat present: frame generation left off (latency matters in "
+                        "competitive games, and injection is avoided here anyway)",
+    "why_fg_latency": "Performance goal: frame generation off, it adds latency",
+    "why_sharp": "Spatial upscaler at an aggressive ratio: sharpening raised",
     "tools": "Tools", "missing_tools": "Optional tools missing: {names}",
     "install_hint": "Install: {cmd}",
 }
@@ -126,6 +149,7 @@ PT = {
     "step_winefsr": "FSR 1 do Proton-GE: escolha {w}×{h} (ou parecida) no jogo, em tela cheia",
     "step_cas": "Nitidez CAS do vkBasalt ({s:.2f})",
     "step_lsfg": "lsfg-vk {mult}×: jogo travado em {cap} fps → {out} fps na tela",
+    "step_measure": "O MangoHud registra os tempos de quadro desta sessão, para o Otimizar ter números reais",
     "step_mako_fg": "MAKO FG {mult}×: jogo travado em {cap} fps → {out} fps na tela",
     "advice_native_scale": "Este jogo não tem upscaler para interceptar: veja primeiro o menu gráfico dele — "
                            "escala interna de ~{pct}% com o TAA do próprio jogo fica melhor que qualquer "
@@ -146,6 +170,8 @@ PT = {
                              "em qual monitor abre, então confira se o jogo realmente abre no {mon} "
                              "({W}×{H}) — em outra tela a imagem é redimensionada duas vezes e o ganho "
                              "vai embora",
+    "warn_measure_hud": "O overlay vai aparecer: o MangoHud não grava log com ele desligado, então "
+                        "medir é vê-lo (desligue 'Medir' para jogar sem ele)",
     "warn_need_mako": "O MAKO Renderer não está instalado",
     "warn_mako_lsfg": "MAKO e lsfg-vk são camadas Vulkan da mesma linhagem — aqui prefira o MAKO FG",
     "warn_opti_unreal": "Jogo Unreal sem XeSS: o OptiScaler costuma quebrar o upscale aqui (o plugin da "
@@ -161,6 +187,26 @@ PT = {
     "blocked_no_ue_plugin": "Esta versão do jogo não embarca o plugin FSR da AMD para Unreal",
     "fix_command_typo": "Corrigido um erro de digitação no %command%",
     "fix_gamemode": "'gamemode' → 'gamemoderun'",
+    "optimize": "Otimizar", "measure": "Medir tempos de quadro",
+    "measure_sub": "Necessário para o Otimizar; mostra o overlay do MangoHud",
+    "target": "Objetivo", "tg_quality": "Qualidade de imagem", "tg_balanced": "Equilibrado",
+    "tg_performance": "Desempenho / menor latência", "tg_fps60": "60 fps na melhor qualidade (pode usar FG)",
+    "opt_filled": "Preenchido para {target} — revise e clique em Aplicar",
+    "why_caps": "{gpu} · {vram} GB · classe {cls} · FP16: {fp16} · int8 empacotado (XeSS): {dp4a}",
+    "why_caps_guess": "Capacidades do Vulkan indisponíveis: a VRAM saiu do nome da GPU, então trate "
+                      "o ponto de partida como chute grosso",
+    "why_no_xess": "Sem aceleração de int8 empacotado: aqui o FSR 3.1 é a troca melhor, não o XeSS",
+    "why_measured": "Medido: {avg} fps médios, {low} fps de 1% low → cerca de {est} fps em '{q}'",
+    "why_estimate": "Ainda sem medição: estimei {est} fps a partir de um orçamento de {mpix} MP. Jogue "
+                    "alguns minutos e clique em Otimizar de novo — aí ele usa os seus tempos de quadro",
+    "why_capped": "A medição ficou colada no limite de {cap} fps, então ela só prova o piso",
+    "why_fg": "Geração de quadros {mult}×: cerca de {est} fps renderizados contra um alvo de {want} fps",
+    "why_fg_trade": "A geração de quadros 2× paga o '{q}': a GPU só precisa renderizar metade dos "
+                    "{want} fps, e o resto do orçamento vai para resolução",
+    "why_fg_anticheat": "Tem anticheat: geração de quadros desligada (latência importa em jogo "
+                        "competitivo, e aqui já evitamos injeção de qualquer forma)",
+    "why_fg_latency": "Objetivo desempenho: geração de quadros desligada, ela adiciona latência",
+    "why_sharp": "Upscaler espacial em proporção agressiva: nitidez aumentada",
     "tools": "Ferramentas", "missing_tools": "Ferramentas opcionais faltando: {names}",
     "install_hint": "Instale: {cmd}",
 }

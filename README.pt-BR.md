@@ -33,6 +33,35 @@ precisa de um jogo que já traga um upscaler temporal para interceptar. O que o 
 *o melhor caminho que aquele jogo realmente suporta* — e geração de quadros, que só precisa de dois
 quadros prontos, essa sim funciona em qualquer jogo.
 
+### Otimizar
+
+O **Otimizar** escolhe a configuração por você, a partir de três coisas — em ordem crescente de
+quanto merecem confiança:
+
+1. **O que a GPU sabe fazer**, lido do Vulkan em vez de adivinhado pelo nome comercial: aritmética
+   FP16, produto escalar int8 empacotado (para o XeSS só ser sugerido onde não é cilada), VRAM,
+   dedicada ou integrada.
+2. **Um ponto de partida grosso.** Hardware não informa fps, então essa parte é assumidamente um
+   chute: um orçamento de pixels de renderização por classe de capacidade, ajustado ao objetivo.
+3. **O que você mediu de verdade.** Com o `Medir` ligado, o MangoHud registra os tempos de quadro da
+   sua sessão por jogo *e por configuração*; o Otimizar seguinte lê isso e troca o chute pelos seus
+   próprios números ("45 fps médios, 31 de 1% low → cerca de 60 fps em Equilibrado").
+
+Os objetivos são intenções, não presets: *qualidade de imagem*, *equilibrado*, *desempenho / menor
+latência* e *60 fps na melhor qualidade*, que pode gastar geração de quadros em resolução — a GPU só
+precisa renderizar metade dos quadros, então os mesmos 60 fps compram um degrau mais bonito. Jogos
+com anticheat nunca recebem sugestão de geração de quadros: é justamente onde a latência tende a
+importar. O Otimizar apenas preenche os campos; você revisa e clica em Aplicar. Cada escolha vem com
+o motivo, inclusive "ainda não tenho medição, isto é uma estimativa".
+
+```bash
+uplift optimize "elden ring" --target fps60      # mostra a escolha e o porquê
+uplift optimize "elden ring" --target fps60 --apply
+```
+
+Ressalva importante: o MangoHud não grava log com o overlay desligado, então medir implica ver o
+overlay. Desligue o `Medir` para jogar sem ele — aí o Otimizar fica só no modo estimativa.
+
 Ele também grava as **opções de inicialização** da Steam. Como a Steam reescreve esse arquivo enquanto está aberta, o Uplift fecha a Steam, grava e abre de novo. As suas opções são mantidas (variáveis, wrappers, argumentos do jogo), e erros comuns são corrigidos (`%%command`, `gamemode` no lugar de `gamemoderun`).
 
 Tudo é registrado e **reversível**: arquivos adicionados são removidos, arquivos substituídos têm backup, as chaves do `Engine.ini` voltam ao valor anterior e as opções de inicialização voltam a ser exatamente o que eram.

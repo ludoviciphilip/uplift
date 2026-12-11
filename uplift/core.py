@@ -32,6 +32,7 @@ FG_BACKENDS = ("auto", "lsfg", "mako")           # who generates the frames: lsf
 GS_LABEL = {"fsr": "FSR 1", "nis": "NIS", "sgsr": "SGSR 1", "pixel": "pixel",
             "linear": "linear", "nearest": "nearest"}
 
+MANGO_ENV = ("MANGOHUD", "MANGOHUD_CONFIG")
 MAKO_ENV = ("MAKO_ENV", "MAKO_SCALING_ENABLED", "MAKO_SCALING_METHOD", "MAKO_SCALING_FACTOR",
             "MAKO_SCALING_SHARPNESS", "MAKO_FRAME_GENERATION_PROVISIONED", "MAKO_FRAME_GENERATION_ENABLED",
             "MAKO_MULTIPLIER", "MAKO_FG_MODE", "MAKO_FLOW_SCALE", "MAKO_BASE_FPS_CAP", "MAKO_NO_FP16")
@@ -39,8 +40,8 @@ MAKO_ENV = ("MAKO_ENV", "MAKO_SCALING_ENABLED", "MAKO_SCALING_METHOD", "MAKO_SCA
 # env vars uplift manages; stripped from the user's own options when we set them
 MANAGED_ENV = ("WINE_FULLSCREEN_FSR", "WINE_FULLSCREEN_FSR_STRENGTH", "WINE_FULLSCREEN_FSR_MODE",
                "WINE_FULLSCREEN_FSR_CUSTOM_MODE", "ENABLE_VKBASALT", "VKBASALT_CONFIG_FILE",
-               "LSFGVK_PROFILE", "DXVK_FRAME_RATE", "VKD3D_FRAME_RATE", "MANGOHUD",
-               "ENABLE_GAMESCOPE_WSI") + MAKO_ENV
+               "LSFGVK_PROFILE", "DXVK_FRAME_RATE", "VKD3D_FRAME_RATE",
+               "ENABLE_GAMESCOPE_WSI") + MANGO_ENV + MAKO_ENV
 
 
 @dataclass
@@ -50,6 +51,7 @@ class Settings:
     sharpness: float = 0.4            # 0 = soft … 1 = sharpest (mapped per method)
     monitor: str = ""                 # output monitor name ('' = biggest)
     cas: bool = False                 # vkBasalt CAS on top
+    measure: bool = True              # let MangoHud log frametimes so the optimizer has evidence
     lsfg: str = "off"
     fg_backend: str = "auto"          # auto | lsfg (lsfg-vk) | mako (MAKO Renderer)
     fps_cap: int = -1                 # -1 auto (refresh / multiplier when lsfg is on), 0 off
@@ -84,6 +86,7 @@ class Plan:
     inis: list = field(default_factory=list)  # [{"path": Path, "section": str, "keys": {k: v}}]
     optiscaler: dict | None = None
     vkbasalt_conf: str | None = None
+    fps_log: dict | None = None    # {"dir": str, "meta": {...}} — written when the plan is applied
     steps: list[Step] = field(default_factory=list)
     blocked: str | None = None     # reason the main method can't run
     launch_options: str = ""       # final string (filled by compose)
@@ -612,6 +615,27 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
         elif not info.has_upscaler_inputs:
             p.advise("advice_native_scale", pct=int(scale * 100))
 
+    # Frametime logging: the only real evidence the optimizer ever gets. MangoHud writes no log
+    # with its overlay off, so measuring always means the HUD is on screen — say so instead of
+    # quietly turning it on.
+    if settings.measure and tools.mangohud and "opengl" not in info.notes:
+        from . import optimize as _opt
+        mult = (LSFG.get(settings.lsfg) or ("", 1))[1]
+        cap = 0
+        if settings.lsfg != "off":
+            cap = settings.fps_cap if settings.fps_cap >= 0 else int(round(mon.refresh)) // mult
+        mpix = round((mon.width * scale) * (mon.height * scale) / 1_000_000, 3)
+        fp = _opt.fingerprint(settings, mon, mpix)
+        d = _opt.log_dir(game.appid, fp)
+        p.env["MANGOHUD"] = "1"
+        p.env["MANGOHUD_CONFIG"] = _opt.mangohud_config(d)
+        p.fps_log = {"dir": str(d), "meta": {"mpix": mpix, "cap": cap, "method": p.method,
+                                             "quality": settings.quality, "lsfg": settings.lsfg,
+                                             "monitor": f"{mon.width}x{mon.height}"}}
+        p.steps.append(Step("measure", "step_measure", {"dir": str(d)}))
+        if not settings.mangohud:
+            p.warn("warn_measure_hud")
+
     if settings.mangohud and tools.mangohud and not any(w and w[0] == "gamescope" for w in p.wrappers):
         p.wrappers.insert(0, ["mangohud"])
     if settings.gamemode and tools.gamemode:
@@ -763,6 +787,9 @@ def _apply_files(plan: Plan, rec: dict, log) -> None:
         for sec, kv in plan.optiscaler["ini"].items():
             ini_set(ini, sec, kv)
         log(f"✓ OptiScaler → {dst} ({plan.optiscaler['dll']})")
+    if plan.fps_log:
+        from . import optimize as _opt
+        _opt.write_meta(Path(plan.fps_log["dir"]), plan.fps_log["meta"])
     if plan.vkbasalt_conf:
         conf = Path(plan.env["VKBASALT_CONFIG_FILE"])
         conf.parent.mkdir(parents=True, exist_ok=True)

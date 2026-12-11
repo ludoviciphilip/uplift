@@ -5,7 +5,7 @@ import argparse
 import json
 import sys
 
-from . import __version__, core
+from . import __version__, core, optimize
 from .i18n import t
 from .library import Library
 
@@ -29,7 +29,7 @@ def _settings_from_args(e, lib, a) -> core.Settings:
         v = getattr(a, k, None)
         if v is not None:
             setattr(s, k, v)
-    for k in ("cas", "gamemode", "mangohud"):
+    for k in ("cas", "gamemode", "mangohud", "measure"):
         v = getattr(a, k, None)
         if v is not None:
             setattr(s, k, v)
@@ -69,10 +69,17 @@ def main(argv=None):
         sp.add_argument("--fg-backend", dest="fg_backend", choices=list(core.FG_BACKENDS))
         sp.add_argument("--fps-cap", dest="fps_cap", type=int)
         sp.add_argument("--cas", action=argparse.BooleanOptionalAction, default=None)
+        sp.add_argument("--measure", action=argparse.BooleanOptionalAction, default=None)
         sp.add_argument("--gamemode", action=argparse.BooleanOptionalAction, default=None)
         sp.add_argument("--mangohud", action=argparse.BooleanOptionalAction, default=None)
         sp.add_argument("--no-restart", action="store_true", help="don't reopen Steam afterwards")
         sp.add_argument("-y", "--yes", action="store_true", help="don't ask before restarting Steam")
+    sp = sub.add_parser("optimize", help="pick settings from your hardware and measured frame times")
+    sp.add_argument("games", nargs="+")
+    sp.add_argument("--target", choices=list(optimize.TARGETS), default="balanced")
+    sp.add_argument("--apply", action="store_true", help="apply instead of only showing the choice")
+    sp.add_argument("--no-restart", action="store_true")
+    sp.add_argument("-y", "--yes", action="store_true")
     sp = sub.add_parser("undo", help="restore games to how they were")
     sp.add_argument("games", nargs="+")
     sp.add_argument("--no-restart", action="store_true")
@@ -107,6 +114,8 @@ def main(argv=None):
         for k, v in lib.tools.as_dict().items():
             if k != "gpu":
                 print(f"  {k}: {v}")
+        for k, v in optimize.caps().as_dict().items():
+            print(f"  caps.{k}: {v}")
         miss = lib.missing_tools()
         if miss:
             print(t("missing_tools", names=", ".join(miss)))
@@ -157,6 +166,34 @@ def main(argv=None):
         from . import steam
         if steam.steam_running() and not a.yes:
             if input(f"\n{t('restart_body')} [y/N] ").strip().lower() not in ("y", "s", "yes", "sim"):
+                return 1
+        core.apply(lib.root, plans, restart=not a.no_restart)
+        print(t("done"))
+        return 0
+
+    if a.cmd == "optimize":
+        from . import system
+        plans = []
+        for e in pick(a.games):
+            mon = system.best_monitor()
+            ch = optimize.optimize(e.info, lib.tools, mon, a.target, e.settings(lib.tools), e.appid)
+            print(f"{e.game.name}  →  {t('target')}: {t('tg_' + a.target)}")
+            for key, args in ch.reasons:
+                print(f"  · {t(key, **args)}")
+            s = ch.settings
+            print(f"  {t('method')}: {t('m_' + (s.method or 'auto'))}   {t('quality')}: {t('q_' + s.quality)}"
+                  f"   {t('framegen')}: {t('fg_' + s.lsfg)}   {t('sharpness')}: {s.sharpness:.2f}")
+            p = lib.plan(e, s)
+            print()
+            _print_plan(p, e)
+            print()
+            plans.append(p)
+        if not a.apply:
+            print("(" + t("opt_filled", target=t("tg_" + a.target)) + ")")
+            return 0
+        from . import steam
+        if steam.steam_running() and not a.yes:
+            if input(f"{t('restart_body')} [y/N] ").strip().lower() not in ("y", "s", "yes", "sim"):
                 return 1
         core.apply(lib.root, plans, restart=not a.no_restart)
         print(t("done"))

@@ -33,6 +33,35 @@ OptiScaler needs a game that already ships a temporal upscaler to intercept. Wha
 make sure you get the *best path that game actually supports* — and frame generation, which only
 needs two finished frames, really does work in anything.
 
+### Optimize
+
+**Optimize** picks the settings for you, from three things — in increasing order of how much they
+deserve to be trusted:
+
+1. **What the GPU can do**, read from Vulkan rather than guessed from its marketing name: FP16
+   arithmetic, packed int8 dot product (so XeSS is only suggested where it isn't a trap), VRAM,
+   discrete or integrated.
+2. **A coarse starting point.** Hardware does not tell you frame rates, so this part is openly a
+   guess: a render-pixel budget per capability class, picked for the goal you chose.
+3. **What you actually measured.** With `Measure` on, MangoHud logs the frame times of your session
+   per game *and per setting*; the next Optimize reads them and replaces the guess with your own
+   numbers ("45 fps average, 31 fps 1% low → about 60 fps at Balanced").
+
+Goals are intents, not presets: *image quality*, *balanced*, *performance / lowest latency*, and
+*60 fps at the best quality*, which is allowed to spend frame generation on resolution — the GPU
+then only has to render half the frames, so the same 60 fps buys a prettier step. Games with
+anti-cheat never get frame generation suggested: that is where latency is most likely to matter.
+Optimize only fills the fields in; you review and press Apply. Every choice comes with the reason
+behind it, including "I have no measurement yet, so this is an estimate".
+
+```bash
+uplift optimize "elden ring" --target fps60      # show the choice and why
+uplift optimize "elden ring" --target fps60 --apply
+```
+
+Caveat worth knowing: MangoHud writes no log with its overlay off, so measuring means the overlay is
+on screen. Turn `Measure` off to play without it — Optimize then stays in estimate mode.
+
 It also writes the Steam **launch options** for you: Steam keeps them in a file it rewrites while running, so Uplift closes Steam, saves them and reopens it. Your own launch options are kept (env vars, wrappers, game arguments) and common mistakes are fixed (`%%command`, `gamemode` instead of `gamemoderun`).
 
 Everything is recorded and **reversible**: files Uplift adds are removed, files it replaces are backed up, `Engine.ini` keys get their previous values back, and the launch options return to exactly what they were.

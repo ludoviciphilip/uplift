@@ -26,7 +26,7 @@ os.environ.update({
     "UPLIFT_LANG": "en",
 })
 
-from uplift import core, detect, steam, system, vdf  # noqa: E402
+from uplift import core, detect, optimize, steam, system, vdf  # noqa: E402
 from uplift.library import Library  # noqa: E402
 
 
@@ -185,7 +185,9 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("Dxgi=false", oi)            # has FSR2 inputs → no spoofing needed
         self.assertIn("UpscaleRatioOverrideValue=1.700", oi)
         lo = {a: steam.get_launch_options(self.root, a) for a in ("100", "200", "300")}
-        self.assertEqual(lo["100"], "mangohud %command% -dx12")
+        self.assertIn("mangohud %command% -dx12", lo["100"])
+        # frametime logging rides along by default, so Optimize has evidence to use later
+        self.assertIn("MANGOHUD_CONFIG=output_folder=", lo["100"])
         self.assertIn("WINEDLLOVERRIDES=dxgi=n,b", lo["200"])
         self.assertTrue(lo["300"].startswith("LSFGVK_PROFILE=uplift-x2-perf DXVK_FRAME_RATE="))
         self.assertIn("gamemoderun %command%", lo["300"])
@@ -308,6 +310,58 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(core.recommend(info, lib.tools), "unreal-fsr")
         info.upscalers["XeSS"] = []
         self.assertTrue(core.opti_fits(info))
+
+    def test_3g_measure_and_optimize(self):
+        lib = Library()
+        lib.load()
+        lib.tools.mangohud = True
+        lib.tools.lsfg, lib.tools.lsfg_dll = True, TMP / "lsfg-vk.dll"
+        e = lib.get("300")
+        s = e.settings(lib.tools)
+        s.method, s.quality, s.monitor, s.lsfg, s.measure = "off", "quality", "", "off", True
+        p = lib.plan(e, s)
+        self.assertIn("output_folder=", p.env["MANGOHUD_CONFIG"])
+        self.assertEqual(p.env["MANGOHUD"], "1")
+        d = Path(p.fps_log["dir"])
+        core.apply(self.root, [p], log=lambda *_: None)
+        self.assertTrue((d / "uplift.json").exists())          # which settings this log belongs to
+
+        # a MangoHud summary in MangoHud's real shape
+        (d / "game_2026-01-01_00-00-00_summary.csv").write_text(
+            "0.1% Min FPS,1% Min FPS,97% Percentile FPS,Average FPS,GPU Load\n"
+            "28.0,31.0,44.0,45.0,98.6\n")
+        perf = optimize.measured("300")
+        self.assertIsNotNone(perf)
+        self.assertEqual((round(perf.avg_fps), round(perf.low1_fps)), (45, 31))
+        self.assertGreater(perf.mpix, 0)                        # read back from uplift.json
+
+        # with evidence, the optimizer must say it measured, and aim at the real numbers
+        mon = system.Monitor("T", 3840, 2160, 60.0)
+        caps = optimize.Caps(gpu="test", vram_mb=8192, fp16=False, dp4a=True, source="test")
+        ch = optimize.optimize(e.info, lib.tools, mon, "balanced", s, "300", caps, perf)
+        self.assertIn("why_measured", [k for k, _ in ch.reasons])
+        self.assertGreater(ch.estimated_fps, 0)
+        # performance target never turns frame generation on; the 60 fps target may
+        off = optimize.optimize(e.info, lib.tools, mon, "performance", s, "300", caps, perf)
+        self.assertEqual(off.settings.lsfg, "off")
+        f60 = optimize.optimize(e.info, lib.tools, mon, "fps60", s, "300", caps, perf)
+        self.assertIn(f60.settings.lsfg, ("x2", "x3"))
+        # anti-cheat games keep it off whatever the target says
+        prot = lib.get("400")
+        guard = optimize.optimize(prot.info, lib.tools, mon, "fps60", s, "400", caps, perf)
+        self.assertEqual(guard.settings.lsfg, "off")
+        self.assertIn("why_fg_anticheat", [k for k, _ in guard.reasons])
+        core.undo(self.root, ["300"], log=lambda *_: None)
+
+    def test_3h_vram_parse(self):
+        # vulkaninfo lists host memory as a heap too: only DEVICE_LOCAL heaps are VRAM
+        txt = ("memoryHeaps[0]:\n\t\tsize = 8573157376\n\t\tflags: count = 1\n"
+               "\t\t\tMEMORY_HEAP_DEVICE_LOCAL_BIT\n"
+               "memoryHeaps[1]:\n\t\tsize = 16712384512\n\t\tflags: None\n")
+        self.assertEqual(optimize._device_local_mb(txt), 8176)
+        self.assertEqual(optimize.Caps(vram_mb=8176, fp16=False).klass, 2)
+        self.assertEqual(optimize.Caps(vram_mb=24000, fp16=True).klass, 4)
+        self.assertEqual(optimize.Caps(vram_mb=2048, discrete=False).klass, 0)
 
     def test_4_pe_parser_real_dll(self):
         # sanity on a real Windows binary if Proton is around

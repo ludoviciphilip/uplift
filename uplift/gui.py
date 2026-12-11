@@ -10,7 +10,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from . import __version__, core, steam, system  # noqa: E402
+from . import __version__, core, optimize, steam, system  # noqa: E402
 from .i18n import t  # noqa: E402
 from .library import Entry, Library  # noqa: E402
 
@@ -18,6 +18,7 @@ APP_ID = "io.github.ludoviciphilip.Uplift"
 QUALITIES = list(core.QUALITY)
 LSFG_KEYS = list(core.LSFG)
 FGB_KEYS = list(core.FG_BACKENDS)
+TARGETS = list(optimize.TARGETS)
 
 CSS = b"""
 .hero-title { font-size: 26px; font-weight: 800; color: white; text-shadow: 0 2px 8px rgba(0,0,0,.8); }
@@ -90,6 +91,8 @@ class Window(Adw.ApplicationWindow):
         self.entry: Entry | None = None
         self.rows: dict[str, GameRow] = {}
         self._loading_settings = False
+        self._target = "balanced"
+        self._reasons: list = []
 
         self.toasts = Adw.ToastOverlay()
         self.split = Adw.NavigationSplitView(min_sidebar_width=300, max_sidebar_width=380, sidebar_width_fraction=0.32)
@@ -197,6 +200,7 @@ class Window(Adw.ApplicationWindow):
     # ------------------------------------------------------------ detail page
     def build_detail(self, e: Entry):
         self._loading_settings = True
+        self._reasons = []
         self.settings = e.settings(self.lib.tools)
         self.page.set_title(e.game.name)
         clamp = Adw.Clamp(maximum_size=860, margin_top=12, margin_bottom=24, margin_start=12, margin_end=12)
@@ -249,6 +253,14 @@ class Window(Adw.ApplicationWindow):
             if m == "auto":
                 lab += f" → {t('m_' + e.recommended)}"
             labels.append(lab)
+        self.target_row = Adw.ComboRow(title=t("target"),
+                                       model=Gtk.StringList.new([t("tg_" + k) for k in TARGETS]))
+        self.target_row.set_selected(TARGETS.index(self._target) if self._target in TARGETS else 1)
+        opt_btn = Gtk.Button(label=t("optimize"), valign=Gtk.Align.CENTER)
+        opt_btn.add_css_class("suggested-action")
+        opt_btn.connect("clicked", lambda *_: self.do_optimize())
+        self.target_row.add_suffix(opt_btn)
+        g.add(self.target_row)
         self.method_row = Adw.ComboRow(title=t("method"), model=Gtk.StringList.new(labels))
         self.method_row.set_selected(core.METHODS.index(self.settings.method) if self.settings.method in core.METHODS else 0)
         self.quality_row = Adw.ComboRow(title=t("quality"), model=Gtk.StringList.new([t("q_" + q) for q in QUALITIES]))
@@ -274,10 +286,12 @@ class Window(Adw.ApplicationWindow):
                                     model=Gtk.StringList.new([t("fgb_" + k) for k in FGB_KEYS]))
         self.fgb_row.set_selected(FGB_KEYS.index(self.settings.fg_backend)
                                   if self.settings.fg_backend in FGB_KEYS else 0)
+        self.measure_row = Adw.SwitchRow(title=t("measure"), subtitle=t("measure_sub"),
+                                         active=self.settings.measure)
         self.cas_row = Adw.SwitchRow(title=t("cas"), subtitle=t("cas_sub"), active=self.settings.cas)
         self.gm_row = Adw.SwitchRow(title=t("gamemode"), subtitle=t("gamemode_sub"), active=self.settings.gamemode)
         self.mh_row = Adw.SwitchRow(title=t("mangohud"), subtitle=t("mangohud_sub"), active=self.settings.mangohud)
-        for r in (self.lsfg_row, self.fgb_row, self.cas_row, self.gm_row, self.mh_row):
+        for r in (self.lsfg_row, self.fgb_row, self.measure_row, self.cas_row, self.gm_row, self.mh_row):
             g.add(r)
         box.append(g)
 
@@ -295,7 +309,7 @@ class Window(Adw.ApplicationWindow):
 
         for r, sig in ((self.method_row, "notify::selected"), (self.quality_row, "notify::selected"),
                        (self.mon_row, "notify::selected"), (self.lsfg_row, "notify::selected"),
-                       (self.fgb_row, "notify::selected"),
+                       (self.fgb_row, "notify::selected"), (self.measure_row, "notify::active"),
                        (self.sharp_row, "notify::value"), (self.cas_row, "notify::active"),
                        (self.gm_row, "notify::active"), (self.mh_row, "notify::active")):
             r.connect(sig, self._changed)
@@ -321,6 +335,7 @@ class Window(Adw.ApplicationWindow):
         s.lsfg = LSFG_KEYS[self.lsfg_row.get_selected()]
         s.fg_backend = FGB_KEYS[self.fgb_row.get_selected()]
         s.cas = self.cas_row.get_active()
+        s.measure = self.measure_row.get_active()
         s.gamemode = self.gm_row.get_active()
         s.mangohud = self.mh_row.get_active()
         return s
@@ -345,6 +360,8 @@ class Window(Adw.ApplicationWindow):
             icon = {"warn": "dialog-warning-symbolic", "advice": "dialog-information-symbolic"}.get(
                 st.kind, "emblem-ok-symbolic")
             items.append((icon, t(st.text, **st.args), st.kind == "warn"))
+        for key, args in self._reasons:
+            items.append(("starred-symbolic", t(key, **args), False))
         for f in core.normalize(self.entry.launch)[1]:
             items.append(("document-edit-symbolic", t(f), False))
         for icon, text, warn in items:
@@ -409,6 +426,28 @@ class Window(Adw.ApplicationWindow):
     def do_undo(self):
         appid = self.entry.appid
         self._run(lambda: core.undo(self.lib.root, [appid], log=lambda *_: None), t("undone"))
+
+    def do_optimize(self):
+        """Fill the rows from hardware + measured frame times. Never applies by itself."""
+        if not self.entry:
+            return
+        self._target = TARGETS[self.target_row.get_selected()]
+        mon = next((m for m in system.monitors() if m.name == self.settings.monitor), system.best_monitor())
+        ch = optimize.optimize(self.entry.info, self.lib.tools, mon, self._target,
+                               self._read_settings(), self.entry.appid)
+        s = ch.settings
+        self._loading_settings = True
+        self.method_row.set_selected(core.METHODS.index(s.method) if s.method in core.METHODS else 0)
+        self.quality_row.set_selected(QUALITIES.index(s.quality) if s.quality in QUALITIES else 2)
+        self.sharp_row.set_value(s.sharpness)
+        self.lsfg_row.set_selected(LSFG_KEYS.index(s.lsfg) if s.lsfg in LSFG_KEYS else 0)
+        self.fgb_row.set_selected(FGB_KEYS.index(s.fg_backend) if s.fg_backend in FGB_KEYS else 0)
+        self.cas_row.set_active(s.cas)
+        self.measure_row.set_active(s.measure)
+        self._loading_settings = False
+        self._reasons = list(ch.reasons)
+        self._changed()
+        self.toasts.add_toast(Adw.Toast(title=t("opt_filled", target=t("tg_" + self._target)), timeout=5))
 
     def show_tools(self):
         d = Adw.Dialog(title=t("tools"), content_width=560)

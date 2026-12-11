@@ -13,13 +13,14 @@ try:
 except ImportError:  # pragma: no cover
     App = None
 
-from . import core, steam, system
+from . import core, optimize, steam, system
 from .i18n import t
 from .library import Library
 
 QUALITIES = list(core.QUALITY)
 LSFG_KEYS = list(core.LSFG)
 FGB_KEYS = list(core.FG_BACKENDS)
+TARGETS = list(optimize.TARGETS)
 
 
 if App is not None:
@@ -58,6 +59,7 @@ if App is not None:
         #search { margin: 0 1; }
         """
         BINDINGS = [
+            Binding("o", "optimize", t("optimize")),
             Binding("a", "apply", t("apply")),
             Binding("u", "undo", t("undo")),
             Binding("r", "reload", "Reload"),
@@ -70,6 +72,7 @@ if App is not None:
             self.lib = Library()
             self.entry = None
             self._building = False
+            self._reasons = []
 
         def compose(self) -> ComposeResult:
             yield Header()
@@ -81,6 +84,10 @@ if App is not None:
                     yield Static(t("app_subtitle"), id="title")
                     yield Static("", id="info")
                     yield Label(t("upscaling"), classes="h")
+                    with Horizontal(classes="row"):
+                        yield Label(t("target"))
+                        yield Select([(t("tg_" + k), k) for k in TARGETS], id="target",
+                                     allow_blank=False, value="balanced")
                     with Horizontal(classes="row"):
                         yield Label(t("method"))
                         yield Select([(t("m_" + m), m) for m in core.METHODS], id="method", allow_blank=False, value="auto")
@@ -104,7 +111,8 @@ if App is not None:
                         yield Label(t("fg_backend"))
                         yield Select([(t("fgb_" + k), k) for k in FGB_KEYS], id="fgb", allow_blank=False,
                                      value="auto")
-                    for sid, key in (("cas", "cas"), ("gamemode", "gamemode"), ("mangohud", "mangohud")):
+                    for sid, key in (("measure", "measure"), ("cas", "cas"), ("gamemode", "gamemode"),
+                                     ("mangohud", "mangohud")):
                         with Horizontal(classes="row"):
                             yield Label(t(key))
                             yield Switch(id=sid)
@@ -174,6 +182,7 @@ if App is not None:
             self.query_one("#monitor", Select).value = s.monitor if s.monitor in mons else system.best_monitor().name
             self.query_one("#lsfg", Select).value = s.lsfg
             self.query_one("#fgb", Select).value = s.fg_backend if s.fg_backend in FGB_KEYS else "auto"
+            self.query_one("#measure", Switch).value = s.measure
             self.query_one("#cas", Switch).value = s.cas
             self.query_one("#gamemode", Switch).value = s.gamemode
             self.query_one("#mangohud", Switch).value = s.mangohud
@@ -188,6 +197,7 @@ if App is not None:
             s.monitor = self.query_one("#monitor", Select).value
             s.lsfg = self.query_one("#lsfg", Select).value
             s.fg_backend = self.query_one("#fgb", Select).value
+            s.measure = self.query_one("#measure", Switch).value
             s.cas = self.query_one("#cas", Switch).value
             s.gamemode = self.query_one("#gamemode", Switch).value
             s.mangohud = self.query_one("#mangohud", Switch).value
@@ -209,6 +219,8 @@ if App is not None:
             for st in p.steps:
                 mark = {"warn": "[yellow]![/]", "advice": "[cyan]ℹ[/]"}.get(st.kind, "[green]✓[/]")
                 lines.append(f"{mark} {t(st.text, **st.args)}")
+            for key, args in getattr(self, "_reasons", []):
+                lines.append(f"[magenta]★[/] {t(key, **args)}")
             for f in core.normalize(self.entry.launch)[1]:
                 lines.append(f"[cyan]✎ {t(f)}[/]")
             self.query_one("#plan", Static).update("\n".join(lines))
@@ -218,6 +230,26 @@ if App is not None:
                 self.push_screen(Confirm(), lambda ok: fn() if ok else None)
             else:
                 fn()
+
+        def action_optimize(self) -> None:
+            if not self.entry:
+                return
+            target = self.query_one("#target", Select).value
+            mon = system.best_monitor()
+            ch = optimize.optimize(self.entry.info, self.lib.tools, mon, str(target),
+                                   self._settings(), self.entry.appid)
+            s = ch.settings
+            self._building = True
+            for sid, val in (("method", s.method), ("quality", s.quality), ("lsfg", s.lsfg),
+                             ("fgb", s.fg_backend)):
+                self.query_one("#" + sid, Select).value = val
+            self.query_one("#sharpness", Select).value = round(round(s.sharpness * 20) / 20, 2)
+            self.query_one("#measure", Switch).value = s.measure
+            self.query_one("#cas", Switch).value = s.cas
+            self._building = False
+            self._reasons = list(ch.reasons)
+            self._update_plan()
+            self.notify(t("opt_filled", target=t("tg_" + str(target))), timeout=6)
 
         def action_apply(self) -> None:
             if self.entry:
