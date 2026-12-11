@@ -353,6 +353,30 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("why_fg_anticheat", [k for k, _ in guard.reasons])
         core.undo(self.root, ["300"], log=lambda *_: None)
 
+    def test_3i_review(self):
+        mon = system.Monitor("T", 2560, 1440, 60.0)
+        d = optimize.FPS_DIR / "900" / "fp"
+        optimize.write_meta(d, {"mpix": 2.0, "cap": 0, "quality": "balanced", "lsfg": "off"})
+
+        def log(avg, low):
+            (d / "x_summary.csv").write_text("1% Min FPS,Average FPS\n" f"{low},{avg}\n")
+
+        log(95, 85)                                  # lots of room
+        r = optimize.review("900", mon)
+        self.assertEqual((r.kind, r.suggest), ("headroom", "quality"))
+        log(45, 30)                                  # missed the target
+        r = optimize.review("900", mon)
+        self.assertEqual((r.kind, r.suggest), ("short", "performance"))
+        log(62, 58)                                  # on target
+        self.assertEqual(optimize.review("900", mon).kind, "ok")
+        # a run riding its frame cap proves a floor, never headroom
+        optimize.write_meta(d, {"mpix": 2.0, "cap": 30, "quality": "balanced", "lsfg": "x2"})
+        log(30, 29)
+        r = optimize.review("900", mon)
+        self.assertEqual((r.kind, r.target), ("held_cap", 30))
+        self.assertIn("rev_held_cap", optimize.review_text(r)[0])
+        shutil.rmtree(optimize.FPS_DIR / "900", ignore_errors=True)
+
     def test_3h_vram_parse(self):
         # vulkaninfo lists host memory as a heap too: only DEVICE_LOCAL heaps are VRAM
         txt = ("memoryHeaps[0]:\n\t\tsize = 8573157376\n\t\tflags: count = 1\n"

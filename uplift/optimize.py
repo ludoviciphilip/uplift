@@ -253,6 +253,58 @@ def write_meta(d: Path, data: dict) -> None:
     (d / "uplift.json").write_text(json.dumps(data))
 
 
+@dataclass
+class Review:
+    """A verdict on a measured run, with the change it suggests."""
+    kind: str                   # headroom | short | ok | held_cap
+    perf: Perf
+    meta: dict = field(default_factory=dict)
+    target: int = 60
+    suggest: str = ""           # quality step to move to ("" = keep)
+    suggest_fg: bool = False
+
+
+def review_text(r: Review) -> tuple[str, dict]:
+    key = "rev_short_fg" if (r.kind == "short" and r.suggest_fg) else "rev_" + r.kind
+    return key, {"avg": round(r.perf.avg_fps), "low": round(r.perf.low1_fps), "target": r.target,
+                 "suggest": _qlabel(r.suggest) if r.suggest else ""}
+
+
+def review(appid: str, mon: system.Monitor, allow_fg: bool = True) -> Review | None:
+    """Compare the last measured session against the goal it was supposed to hold.
+
+    Reads only what the game logged, so this says nothing until you have played. A run that sat at
+    its frame cap is evidence of a floor, never of a ceiling: it can confirm the target was held,
+    but it cannot prove there is headroom to spend.
+    """
+    from . import core
+    perf = measured(appid)
+    if not perf or not perf.usable:
+        return None
+    meta = _meta(Path(perf.path).parent) if perf.path else {}
+    steps = [q for q, _ in sorted(core.QUALITY.items(), key=lambda kv: -kv[1])]
+    now = meta.get("quality", "quality")
+    idx = steps.index(now) if now in steps else 2
+    target = perf.cap or max(30, round(mon.refresh))
+
+    if perf.capped:
+        # it rode its cap: the target held, but the run can't tell us how much was left over
+        return Review("held_cap", perf, meta, target,
+                      suggest=steps[idx - 1] if idx > 0 else "")
+    if perf.avg_fps < target * 0.92 or perf.low1_fps < target * 0.8:
+        nxt = steps[idx + 1] if idx + 1 < len(steps) else ""
+        # nothing cheaper left and no frame generation yet: that's the remaining lever
+        return Review("short", perf, meta, target, suggest=nxt,
+                      suggest_fg=allow_fg and not nxt and meta.get("lsfg", "off") == "off")
+    if perf.avg_fps >= target * 1.08 and idx > 0:
+        # would the prettier step still hold the target? same linear-in-pixels assumption, clamped
+        prettier = steps[idx - 1]
+        ratio = core.QUALITY[prettier] ** 2 / core.QUALITY[now] ** 2
+        if perf.avg_fps / max(0.1, ratio) >= target * 1.02:
+            return Review("headroom", perf, meta, target, suggest=prettier)
+    return Review("ok", perf, meta, target)
+
+
 # ---------------------------------------------------------------- the optimizer
 
 @dataclass

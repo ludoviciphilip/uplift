@@ -228,6 +228,18 @@ class Window(Adw.ApplicationWindow):
         ov.add_overlay(tb)
         box.append(ov)
 
+        # what the last measured session says about these settings
+        rev = optimize.review(e.appid, next((m for m in system.monitors()
+                                             if m.name == self.settings.monitor),
+                                            system.best_monitor()))
+        if rev:
+            key, args = optimize.review_text(rev)
+            bar = Adw.Banner(title=t(key, **args), revealed=True)
+            if rev.suggest:
+                bar.set_button_label(t("review_btn"))
+                bar.connect("button-clicked", lambda *_, q=rev.suggest: self._take_suggestion(q))
+            box.append(bar)
+
         # detected
         g = Adw.PreferencesGroup(title=t("detected"))
         i = e.info
@@ -426,6 +438,12 @@ class Window(Adw.ApplicationWindow):
     def do_undo(self):
         appid = self.entry.appid
         self._run(lambda: core.undo(self.lib.root, [appid], log=lambda *_: None), t("undone"))
+
+    def _take_suggestion(self, quality: str):
+        """Apply a review's suggestion to the form only — the user still presses Apply."""
+        if quality in QUALITIES:
+            self.quality_row.set_selected(QUALITIES.index(quality))
+            self.toasts.add_toast(Adw.Toast(title=t("opt_filled", target=t("q_" + quality)), timeout=4))
 
     def do_optimize(self):
         """Fill the rows from hardware + measured frame times. Never applies by itself."""

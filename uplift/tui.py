@@ -219,6 +219,10 @@ if App is not None:
             for st in p.steps:
                 mark = {"warn": "[yellow]![/]", "advice": "[cyan]ℹ[/]"}.get(st.kind, "[green]✓[/]")
                 lines.append(f"{mark} {t(st.text, **st.args)}")
+            rev = optimize.review(self.entry.appid, system.best_monitor())
+            if rev:
+                key, args = optimize.review_text(rev)
+                lines.append(f"[blue]◆ {t('review')}:[/] {t(key, **args)}")
             for key, args in getattr(self, "_reasons", []):
                 lines.append(f"[magenta]★[/] {t(key, **args)}")
             for f in core.normalize(self.entry.launch)[1]:

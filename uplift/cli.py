@@ -84,6 +84,8 @@ def main(argv=None):
     sp.add_argument("games", nargs="+")
     sp.add_argument("--no-restart", action="store_true")
     sp.add_argument("-y", "--yes", action="store_true")
+    sp = sub.add_parser("review", help="what the last measured session says about each game")
+    sp.add_argument("games", nargs="*")
     sub.add_parser("doctor", help="check tools, monitors and Steam")
     a = ap.parse_args(argv)
 
@@ -129,8 +131,12 @@ def main(argv=None):
                                "applied": bool(e.applied), **e.info.summary()} for e in lib.entries],
                              indent=2, ensure_ascii=False))
             return 0
+        from . import system
+        mon = system.best_monitor()
+        marks = {"headroom": "↑", "short": "↓"}
         for e in lib.entries:
-            flag = "✓" if e.applied else " "
+            rev = optimize.review(e.appid, mon) if e.applied else None
+            flag = (marks.get(rev.kind, "✓") if rev else "✓") if e.applied else " "
             ups = ",".join(sorted(e.info.upscalers)) or "-"
             print(f"{flag} {e.appid:>8}  {e.game.name[:38]:38}  {e.info.engine:9} {ups:12} → {t('m_' + e.recommended)}")
         return 0
@@ -153,6 +159,11 @@ def main(argv=None):
         p = lib.plan(e, e.settings(lib.tools))
         print()
         _print_plan(p, e)
+        from . import system
+        rev = optimize.review(e.appid, system.best_monitor())
+        if rev:
+            key, args = optimize.review_text(rev)
+            print(f"  ◆ {t('review')}: {t(key, **args)}")
         return 0
 
     if a.cmd in ("plan", "apply"):
@@ -169,6 +180,22 @@ def main(argv=None):
                 return 1
         core.apply(lib.root, plans, restart=not a.no_restart)
         print(t("done"))
+        return 0
+
+    if a.cmd == "review":
+        from . import system
+        mon = system.best_monitor()
+        found = False
+        for e in (pick(a.games) if a.games else lib.entries):
+            rev = optimize.review(e.appid, mon)
+            if not rev:
+                continue
+            found = True
+            key, args = optimize.review_text(rev)
+            mark = {"headroom": "↑", "short": "↓", "ok": "=", "held_cap": "="}.get(rev.kind, "·")
+            print(f"{mark} {e.game.name}: {t(key, **args)}")
+        if not found:
+            print(t("rev_none"))
         return 0
 
     if a.cmd == "optimize":

@@ -104,6 +104,17 @@ EN = {
                         "competitive games, and injection is avoided here anyway)",
     "why_fg_latency": "Performance goal: frame generation off, it adds latency",
     "why_sharp": "Spatial upscaler at an aggressive ratio: sharpening raised",
+    "review": "Last session", "review_btn": "Adjust",
+    "rev_none": "No measured session yet — play with 'Measure' on and come back",
+    "rev_headroom": "{avg} fps average with {low} fps 1% low against a {target} fps goal — there is "
+                    "room: '{suggest}' should still hold it",
+    "rev_short": "{avg} fps average, {low} fps 1% low against a {target} fps goal — it didn't hold: "
+                 "'{suggest}' is the next step down",
+    "rev_short_fg": "{avg} fps average against a {target} fps goal, already at the cheapest step — "
+                    "frame generation is the lever left",
+    "rev_ok": "{avg} fps average with {low} fps 1% low: on target ({target} fps), nothing to change",
+    "rev_held_cap": "Held its {target} fps cap ({avg} fps average). A capped run can't show spare "
+                    "headroom — to find out, try '{suggest}' and play again",
     "tools": "Tools", "missing_tools": "Optional tools missing: {names}",
     "install_hint": "Install: {cmd}",
 }
@@ -207,6 +218,17 @@ PT = {
                         "competitivo, e aqui já evitamos injeção de qualquer forma)",
     "why_fg_latency": "Objetivo desempenho: geração de quadros desligada, ela adiciona latência",
     "why_sharp": "Upscaler espacial em proporção agressiva: nitidez aumentada",
+    "review": "Última sessão", "review_btn": "Ajustar",
+    "rev_none": "Nenhuma sessão medida ainda — jogue com o 'Medir' ligado e volte",
+    "rev_headroom": "{avg} fps médios com {low} de 1% low contra um alvo de {target} fps — sobrou "
+                    "folga: o '{suggest}' deve sustentar também",
+    "rev_short": "{avg} fps médios, {low} de 1% low contra um alvo de {target} fps — não sustentou: "
+                 "'{suggest}' é o degrau abaixo",
+    "rev_short_fg": "{avg} fps médios contra um alvo de {target} fps, e já no degrau mais barato — "
+                    "a geração de quadros é a alavanca que resta",
+    "rev_ok": "{avg} fps médios com {low} de 1% low: está no alvo ({target} fps), nada a mudar",
+    "rev_held_cap": "Sustentou o limite de {target} fps ({avg} fps médios). Uma corrida travada no "
+                    "limite não mostra folga — para descobrir, teste o '{suggest}' e jogue de novo",
     "tools": "Ferramentas", "missing_tools": "Ferramentas opcionais faltando: {names}",
     "install_hint": "Instale: {cmd}",
 }
