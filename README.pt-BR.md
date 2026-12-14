@@ -87,6 +87,8 @@ O `./install.sh` oferece instalar as ferramentas que o Uplift usa (gamescope, Ma
 uplift list                                   # biblioteca + recomendação por jogo
 uplift show "escape the backrooms"            # detecção + plano
 uplift plan 374320 --method gamescope-sgsr --quality quality --lsfg x2-perf  # simulação
+uplift plan 374320 --quality performance-plus     # 42% por eixo (x2,4), entre Desempenho e Ultra
+uplift plan 374320 --scale 45                      # qualquer escala, 33-100% por eixo
 uplift apply 374320 --lsfg x2-perf --fg-backend mako -y   # aplica (reinicia a Steam se estiver aberta)
 uplift undo 374320 -y
 uplift doctor                                 # ferramentas, monitores, placa de vídeo

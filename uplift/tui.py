@@ -17,7 +17,7 @@ from . import core, optimize, steam, system
 from .i18n import t
 from .library import Library
 
-QUALITIES = list(core.QUALITY)
+QUALITIES = list(core.QUALITIES)
 LSFG_KEYS = list(core.LSFG)
 FGB_KEYS = list(core.FG_BACKENDS)
 TARGETS = list(optimize.TARGETS)
@@ -95,6 +95,9 @@ if App is not None:
                         yield Label(t("quality"))
                         yield Select([(t("q_" + q), q) for q in QUALITIES], id="quality", allow_blank=False,
                                      value="quality")
+                    with Horizontal(classes="row", id="custom_row"):
+                        yield Label(t("custom_scale"))
+                        yield Input(value="42", id="custom_scale", type="integer", max_length=3)
                     with Horizontal(classes="row"):
                         yield Label(t("sharpness"))
                         yield Select([(f"{v/20:.2f}", v / 20) for v in range(0, 21)], id="sharpness",
@@ -177,6 +180,8 @@ if App is not None:
                               for m in core.METHODS])
             meth.value = s.method
             self.query_one("#quality", Select).value = s.quality
+            self.query_one("#custom_scale", Input).value = str(int(round(float(s.custom_scale))))
+            self.query_one("#custom_row").display = s.quality == "custom"
             self.query_one("#sharpness", Select).value = round(round(s.sharpness * 20) / 20, 2)
             mons = [m.name for m in system.monitors()]
             self.query_one("#monitor", Select).value = s.monitor if s.monitor in mons else system.best_monitor().name
@@ -193,6 +198,11 @@ if App is not None:
             s = core.Settings()
             s.method = self.query_one("#method", Select).value
             s.quality = self.query_one("#quality", Select).value
+            try:
+                s.custom_scale = max(core.CUSTOM_MIN, min(core.CUSTOM_MAX,
+                                                          int(self.query_one("#custom_scale", Input).value)))
+            except ValueError:
+                s.custom_scale = core.Settings.custom_scale
             s.sharpness = float(self.query_one("#sharpness", Select).value)
             s.monitor = self.query_one("#monitor", Select).value
             s.lsfg = self.query_one("#lsfg", Select).value
@@ -206,6 +216,12 @@ if App is not None:
         @on(Select.Changed)
         @on(Switch.Changed)
         def _changed(self, _ev) -> None:
+            self.query_one("#custom_row").display = self.query_one("#quality", Select).value == "custom"
+            if not self._building and self.entry:
+                self._update_plan()
+
+        @on(Input.Changed, "#custom_scale")
+        def _custom_changed(self, _ev) -> None:
             if not self._building and self.entry:
                 self._update_plan()
 

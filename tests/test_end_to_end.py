@@ -377,6 +377,66 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("rev_held_cap", optimize.review_text(r)[0])
         shutil.rmtree(optimize.FPS_DIR / "900", ignore_errors=True)
 
+    def test_3j_performance_plus_and_custom_scale(self):
+        lib = Library()
+        lib.load()
+        lib.tools.gamescope, lib.tools.gamescope_filters = True, ("linear", "fsr", "nis", "sgsr")
+        mon = system.Monitor("T", 3840, 2160, 60.0)
+        e = lib.get("300")
+        s = e.settings(lib.tools)
+        s.method, s.monitor = "gamescope-fsr", ""
+        with mock.patch.object(core, "_monitor", lambda _s: mon):
+            s.quality = "performance-plus"                       # x2.4: 1600x900 at 4K
+            gs = lib.plan(e, s).wrappers[-1]
+            self.assertEqual((gs[gs.index("-w") + 1], gs[gs.index("-h") + 1]), ("1600", "900"))
+            s.quality, s.custom_scale = "custom", 42             # 42% per axis
+            gs = lib.plan(e, s).wrappers[-1]
+            self.assertEqual((gs[gs.index("-w") + 1], gs[gs.index("-h") + 1]), ("1612", "908"))
+            s.custom_scale = 5                                   # clamped to 33%
+            self.assertAlmostEqual(core.scale_of(s), 0.33)
+            # MAKO stops at 2x: it renders at 50% and says so
+            lib.tools.mako, lib.tools.mako_bin = True, TMP / "mako-launch"
+            s.method, s.custom_scale = "mako", 40
+            p = lib.plan(e, s)
+            self.assertEqual(p.env["MAKO_SCALING_FACTOR"], "2.00")
+            self.assertIn("warn_mako_factor", [st.text for st in p.steps])
+        # OptiScaler takes any ratio
+        info = detect.Info(platform="windows", upscalers={"DLSS": [], "FSR2": []})
+        s = core.Settings(method="optiscaler", quality="custom", custom_scale=42)
+        self.assertEqual(core.optiscaler_ini(info, s, lib.tools)["UpscaleRatio"]["UpscaleRatioOverrideValue"], "2.381")
+        s.quality = "performance-plus"
+        self.assertEqual(core.optiscaler_ini(info, s, lib.tools)["UpscaleRatio"]["UpscaleRatioOverrideValue"], "2.400")
+        # Unreal: TSR/TAAU take the exact percentage; AMD's plugin only has fixed modes → nearest + warning
+        u5 = detect.Info(engine="unreal5")
+        self.assertEqual(core.unreal_keys(u5, s)["r.ScreenPercentage"], "42")
+        self.assertEqual(core.unreal_keys(u5, s)["r.TSR.RejectionAntiAliasingQuality"], "2")
+        self.assertEqual(core.ue_fsr_mode(s), 3)
+        self.assertEqual(core.ue_fsr_mode(core.Settings(quality="ultra-performance")), 4)
+        self.assertEqual(core.ue_fsr_mode(core.Settings(quality="ultra")), 1)
+        e5 = lib.get("500")
+        s5 = e5.settings(lib.tools)
+        s5.method, s5.quality = "unreal-fsr", "performance-plus"
+        self.assertIn("warn_fixed_ratio", [st.text for st in lib.plan(e5, s5).steps])
+        s5.quality = "performance"
+        self.assertNotIn("warn_fixed_ratio", [st.text for st in lib.plan(e5, s5).steps])
+        # settings saved with the new fields round-trip
+        self.assertEqual(core.Settings.from_dict({"quality": "custom", "custom_scale": 45}).custom_scale, 45)
+        self.assertEqual(core.quality_label(core.Settings(quality="custom", custom_scale=45))[-5:], "(45%)")
+
+    def test_3k_review_between_steps(self):
+        # a session at a custom 42% or Performance+ sits below the optimizer's cheapest step
+        mon = system.Monitor("T", 3840, 2160, 60.0)
+        d = optimize.FPS_DIR / "901" / "fp"
+        optimize.write_meta(d, {"mpix": 1.4, "cap": 0, "quality": "custom", "scale": 0.42, "lsfg": "off"})
+        (d / "x_summary.csv").write_text("1% Min FPS,Average FPS\n" "85,95\n")
+        r = optimize.review("901", mon)
+        self.assertEqual((r.kind, r.suggest), ("headroom", "performance"))   # the next sharper step
+        (d / "x_summary.csv").write_text("1% Min FPS,Average FPS\n" "30,45\n")
+        r = optimize.review("901", mon)
+        self.assertEqual(r.kind, "short")
+        self.assertTrue(r.suggest_fg)                                         # nothing cheaper left
+        shutil.rmtree(optimize.FPS_DIR / "901", ignore_errors=True)
+
     def test_3h_vram_parse(self):
         # vulkaninfo lists host memory as a heap too: only DEVICE_LOCAL heaps are VRAM
         txt = ("memoryHeaps[0]:\n\t\tsize = 8573157376\n\t\tflags: count = 1\n"

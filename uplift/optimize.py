@@ -282,24 +282,33 @@ def review(appid: str, mon: system.Monitor, allow_fg: bool = True) -> Review | N
     if not perf or not perf.usable:
         return None
     meta = _meta(Path(perf.path).parent) if perf.path else {}
-    steps = [q for q, _ in sorted(core.QUALITY.items(), key=lambda kv: -kv[1])]
+    steps = list(core.OPTIMIZER_QUALITIES)                       # native → cheapest
     now = meta.get("quality", "quality")
-    idx = steps.index(now) if now in steps else 2
+    # the scale the session ran at: a custom percentage or one of the manual-only presets sits
+    # between the optimizer's steps, so it is compared from the nearest step at or below it
+    now_scale = float(meta.get("scale") or core.QUALITY.get(now, core.QUALITY["quality"]))
+    if now in steps:
+        idx = steps.index(now)
+        prettier_i, cheaper_i = idx - 1, idx + 1
+    else:
+        # between two steps: the one at or above it is the prettier neighbour, the next the cheaper
+        idx = max((i for i, q in enumerate(steps) if core.QUALITY[q] >= now_scale - 1e-6), default=0)
+        prettier_i, cheaper_i = idx, idx + 1
     target = perf.cap or max(30, round(mon.refresh))
 
     if perf.capped:
         # it rode its cap: the target held, but the run can't tell us how much was left over
         return Review("held_cap", perf, meta, target,
-                      suggest=steps[idx - 1] if idx > 0 else "")
+                      suggest=steps[prettier_i] if prettier_i >= 0 else "")
     if perf.avg_fps < target * 0.92 or perf.low1_fps < target * 0.8:
-        nxt = steps[idx + 1] if idx + 1 < len(steps) else ""
+        nxt = steps[cheaper_i] if cheaper_i < len(steps) else ""
         # nothing cheaper left and no frame generation yet: that's the remaining lever
         return Review("short", perf, meta, target, suggest=nxt,
                       suggest_fg=allow_fg and not nxt and meta.get("lsfg", "off") == "off")
-    if perf.avg_fps >= target * 1.08 and idx > 0:
+    if perf.avg_fps >= target * 1.08 and prettier_i >= 0:
         # would the prettier step still hold the target? same linear-in-pixels assumption, clamped
-        prettier = steps[idx - 1]
-        ratio = core.QUALITY[prettier] ** 2 / core.QUALITY[now] ** 2
+        prettier = steps[prettier_i]
+        ratio = core.QUALITY[prettier] ** 2 / now_scale ** 2
         if perf.avg_fps / max(0.1, ratio) >= target * 1.02:
             return Review("headroom", perf, meta, target, suggest=prettier)
     return Review("ok", perf, meta, target)
@@ -363,7 +372,7 @@ def optimize(info: detect.Info, tools: system.Tools, mon: system.Monitor, target
 
     # 2. render resolution and frame generation, decided together: frame generation isn't only a
     #    rescue for a missed target, it can also be traded for image quality (the "60 fps" goal).
-    steps = [q for q, _ in sorted(core.QUALITY.items(), key=lambda kv: -kv[1])]   # native → cheapest
+    steps = list(core.OPTIMIZER_QUALITIES)                                   # native → cheapest
     from_log = False
 
     def fps_of(q: str) -> float:
@@ -414,7 +423,7 @@ def optimize(info: detect.Info, tools: system.Tools, mon: system.Monitor, target
     spatial = s.method.startswith("gamescope-") or s.method in ("wine-fsr", "mako")
     s.sharpness = 0.5 if spatial else 0.3
     s.cas = False
-    if spatial and s.quality in ("balanced", "performance"):
+    if spatial and core.scale_of(s) < 0.62:
         ch.reasons.append(("why_sharp", {}))
     s.monitor = mon.name
     s.gamemode = tools.gamemode

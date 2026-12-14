@@ -87,6 +87,8 @@ Needs Python 3.10+.
 uplift list                                   # library + recommendation per game
 uplift show "escape the backrooms"            # detection + plan
 uplift plan 374320 --method gamescope-sgsr --quality quality --lsfg x2-perf  # dry run
+uplift plan 374320 --quality performance-plus     # 42% per axis (x2.4), between Performance and Ultra
+uplift plan 374320 --scale 45                      # any render scale, 33-100% per axis
 uplift apply 374320 --lsfg x2-perf --fg-backend mako -y   # apply (restarts Steam if it's open)
 uplift undo 374320 -y
 uplift doctor                                 # tools, monitors, GPU

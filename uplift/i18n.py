@@ -32,6 +32,8 @@ EN = {
     "m_gamescope-nis": "gamescope + NVIDIA Image Scaling", "m_wine-fsr": "Proton-GE FSR 1",
     "q_native": "Native (100%)", "q_ultra": "Ultra quality (77%)", "q_quality": "Quality (67%)",
     "q_balanced": "Balanced (58%)", "q_performance": "Performance (50%)",
+    "q_performance-plus": "Performance+ (42%)", "q_ultra-performance": "Ultra performance (33%)",
+    "q_custom": "Custom…", "custom_scale": "Custom render scale (% per axis)",
     "fg_off": "Off", "fg_x2": "2× (quality)", "fg_x2-perf": "2× (performance)", "fg_x3": "3× (performance)",
     "restart_title": "Steam will restart",
     "restart_body": "Steam keeps launch options in a file it rewrites while open, so Uplift closes Steam, "
@@ -70,6 +72,10 @@ EN = {
     "warn_measure_hud": "The overlay will appear: MangoHud writes no log with it off, so measuring "
                         "means seeing it (turn off 'Measure' to play without it)",
     "warn_need_mako": "MAKO Renderer is not installed",
+    "warn_fixed_ratio": "The game's FSR plugin only has fixed modes: {got}× is the nearest to the {want}× "
+                        "you chose",
+    "warn_mako_factor": "MAKO scales by 2× at most, so it renders at 50% instead of {pct}% "
+                        "(below that, use a temporal upscaler)",
     "warn_mako_lsfg": "MAKO and lsfg-vk are both Vulkan layers of the same lineage — prefer MAKO FG here",
     "warn_opti_unreal": "Unreal game without XeSS: OptiScaler usually breaks the upscale here (the UE "
                         "plugin gives it no depth buffer) — the Unreal methods are safer",
@@ -146,6 +152,8 @@ PT = {
     "m_gamescope-nis": "gamescope + NVIDIA Image Scaling", "m_wine-fsr": "FSR 1 do Proton-GE",
     "q_native": "Nativa (100%)", "q_ultra": "Ultra qualidade (77%)", "q_quality": "Qualidade (67%)",
     "q_balanced": "Equilibrado (58%)", "q_performance": "Desempenho (50%)",
+    "q_performance-plus": "Desempenho+ (42%)", "q_ultra-performance": "Ultra desempenho (33%)",
+    "q_custom": "Personalizada…", "custom_scale": "Escala personalizada (% por eixo)",
     "fg_off": "Desligada", "fg_x2": "2× (qualidade)", "fg_x2-perf": "2× (desempenho)", "fg_x3": "3× (desempenho)",
     "restart_title": "A Steam vai reiniciar",
     "restart_body": "A Steam guarda as opções de inicialização num arquivo que ela reescreve enquanto está "
@@ -184,6 +192,10 @@ PT = {
     "warn_measure_hud": "O overlay vai aparecer: o MangoHud não grava log com ele desligado, então "
                         "medir é vê-lo (desligue 'Medir' para jogar sem ele)",
     "warn_need_mako": "O MAKO Renderer não está instalado",
+    "warn_fixed_ratio": "O plugin FSR do jogo só tem modos fixos: {got}× é o mais próximo dos {want}× "
+                        "escolhidos",
+    "warn_mako_factor": "O MAKO amplia no máximo 2×, então ele renderiza em 50% em vez de {pct}% "
+                        "(abaixo disso, use um upscaler temporal)",
     "warn_mako_lsfg": "MAKO e lsfg-vk são camadas Vulkan da mesma linhagem — aqui prefira o MAKO FG",
     "warn_opti_unreal": "Jogo Unreal sem XeSS: o OptiScaler costuma quebrar o upscale aqui (o plugin da "
                         "UE não entrega o depth buffer) — os métodos Unreal são mais seguros",

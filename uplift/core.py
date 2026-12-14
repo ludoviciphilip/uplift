@@ -22,9 +22,34 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "upl
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "uplift"
 STATE = DATA / "state.json"
 
-QUALITY = {  # render scale per axis — AMD's FSR ratios (1.3 / 1.5 / 1.7 / 2.0)
+QUALITY = {  # render scale per axis — AMD's FSR ratios (1.3 / 1.5 / 1.7 / 2.0 / 3.0) + Performance+ (2.4)
     "native": 1.0, "ultra": 1 / 1.3, "quality": 1 / 1.5, "balanced": 1 / 1.7, "performance": 1 / 2.0,
+    "performance-plus": 1 / 2.4, "ultra-performance": 1 / 3.0,
 }
+# What the menus offer: the presets plus "custom" (Settings.custom_scale, percent per axis)
+QUALITIES = tuple(QUALITY) + ("custom",)
+# The steps the optimizer walks. The two cheapest presets are for manual use: below 50% only a
+# temporal upscaler holds up, and the optimizer's pixel model is too coarse to judge that.
+OPTIMIZER_QUALITIES = ("native", "ultra", "quality", "balanced", "performance")
+CUSTOM_MIN, CUSTOM_MAX = 33, 100      # custom render scale, percent per axis
+
+
+def scale_of(settings: "Settings") -> float:
+    """Render scale per axis (0.33–1.0) for the chosen preset or the custom percentage."""
+    if settings.quality == "custom":
+        try:
+            pct = float(settings.custom_scale)
+        except (TypeError, ValueError):
+            pct = 50.0
+        return max(CUSTOM_MIN, min(CUSTOM_MAX, pct)) / 100
+    return QUALITY.get(settings.quality, QUALITY["quality"])
+
+
+def quality_label(settings: "Settings") -> str:
+    from .i18n import t
+    if settings.quality == "custom":
+        return t("q_custom").rstrip("…") + f" ({int(round(scale_of(settings) * 100))}%)"
+    return t("q_" + settings.quality)
 METHODS = ("auto", "off", "unreal", "unreal-fsr", "optiscaler", "gamescope-fsr", "gamescope-sgsr",
            "gamescope-nis", "mako", "wine-fsr")
 LSFG = {"off": None, "x2": ("uplift-x2", 2), "x2-perf": ("uplift-x2-perf", 2), "x3": ("uplift-x3", 3)}
@@ -47,7 +72,8 @@ MANAGED_ENV = ("WINE_FULLSCREEN_FSR", "WINE_FULLSCREEN_FSR_STRENGTH", "WINE_FULL
 @dataclass
 class Settings:
     method: str = "auto"
-    quality: str = "quality"
+    quality: str = "quality"          # a QUALITY preset or "custom"
+    custom_scale: float = 42          # percent per axis when quality == "custom"
     sharpness: float = 0.4            # 0 = soft … 1 = sharpest (mapped per method)
     monitor: str = ""                 # output monitor name ('' = biggest)
     cas: bool = False                 # vkBasalt CAS on top
@@ -197,12 +223,12 @@ def unreal_config_dir(game: steam.Game, info: detect.Info) -> Path | None:
 
 
 def unreal_keys(info: detect.Info, settings: Settings) -> dict:
-    pct = int(round(QUALITY.get(settings.quality, 0.67) * 100))
+    pct = int(round(scale_of(settings) * 100))
     sharpen = round(max(0.0, min(1.0, settings.sharpness)) * 1.0, 2)
     if info.engine == "unreal5":
         keys = {"r.AntiAliasingMethod": "4", "r.ScreenPercentage": str(pct),
                 "r.TSR.History.ScreenPercentage": "200", "r.Tonemapper.Sharpen": str(sharpen)}
-        if settings.quality in ("balanced", "performance"):
+        if scale_of(settings) < 0.62:
             # TSR's default rejection is tuned for ~70%; aggressive ratios need the better filter
             keys["r.TSR.RejectionAntiAliasingQuality"] = "2"
         return keys
@@ -212,8 +238,15 @@ def unreal_keys(info: detect.Info, settings: Settings) -> dict:
 
 
 # AMD's Unreal plugin: quality modes replace r.ScreenPercentage (0 = native AA … 4 = ultra perf)
-UE_FSR_MODE = {"native": 0, "ultra": 1, "quality": 1, "balanced": 2, "performance": 3}
 UE_FSR_RATIO = {0: "1.0", 1: "1.5", 2: "1.7", 3: "2.0", 4: "3.0"}
+
+
+def ue_fsr_mode(settings: "Settings") -> int:
+    """The plugin's fixed mode nearest the chosen scale (it has no free ratio)."""
+    want = 1 / scale_of(settings)
+    if settings.quality == "ultra":       # 1.3× doesn't exist there: Quality is the closest *sharper* one
+        return 1
+    return min(UE_FSR_RATIO, key=lambda n: (abs(float(UE_FSR_RATIO[n]) - want), n))
 UE_FSR_SECTION = {"FSR3": "/Script/FFXFSR3Settings.FFXFSR3Settings",
                   "FSR2": "/Script/FFXFSR2Settings.FFXFSR2Settings"}
 
@@ -224,7 +257,7 @@ def unreal_fsr_keys(plug: str, info: detect.Info, settings: Settings) -> tuple[d
     Turns on a plugin the game shipped but left off. The plugin needs temporal upsampling enabled
     and the engine's AA set to TSR (UE5) / TAA (UE4) before it takes over the upscale pass.
     """
-    n = UE_FSR_MODE.get(settings.quality, 1)
+    n = ue_fsr_mode(settings)
     sharp = max(0.0, min(1.0, settings.sharpness))
     pre = "r.FidelityFX." + plug
     cvars = {
@@ -387,7 +420,7 @@ def optiscaler_release(log=print) -> Path:
 
 def optiscaler_ini(info: detect.Info, settings: Settings, tools: system.Tools) -> dict:
     """{section: {key: value}} overrides for OptiScaler.ini."""
-    ratio = 1.0 / max(0.34, QUALITY.get(settings.quality, 0.67))
+    ratio = 1.0 / max(0.33, scale_of(settings))
     only_dlss = set(info.upscalers) & {"DLSS"} and not (set(info.upscalers) & {"XeSS", "FSR2", "FSR3.1", "FSR4"})
     o = {
         "Upscalers": {"Dx11Upscaler": "fsr31", "Dx12Upscaler": "fsr31", "VulkanUpscaler": "fsr31"},
@@ -454,7 +487,7 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
     method = settings.method if settings.method != "auto" else recommend(info, tools, compat)
     p = Plan(game.appid, game.name, method, settings)
     mon = _monitor(settings)
-    scale = QUALITY.get(settings.quality, 0.67)
+    scale = scale_of(settings)
 
     if info.anticheat and method == "optiscaler":
         p.blocked = "anticheat"
@@ -478,7 +511,9 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
                       {"path": ini, "section": UE_FSR_SECTION[plug], "keys": plugin_keys}]
             p.steps.append(Step("ini", "step_unreal_fsr", {
                 "plug": "FSR 3.1" if plug == "FSR3" else "FSR 2",
-                "ratio": UE_FSR_RATIO[UE_FSR_MODE.get(settings.quality, 1)], "path": str(ini)}))
+                "ratio": UE_FSR_RATIO[ue_fsr_mode(settings)], "path": str(ini)}))
+            if abs(float(UE_FSR_RATIO[ue_fsr_mode(settings)]) - 1 / scale) > 0.05 and settings.quality != "ultra":
+                p.warn("warn_fixed_ratio", want=f"{1 / scale:.2f}", got=UE_FSR_RATIO[ue_fsr_mode(settings)])
             if "DX12" not in info.apis and "DX11/DX12" not in info.apis:
                 p.warn("warn_ue_fsr_dx12")
         else:
@@ -542,8 +577,11 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
         if not tools.mako:
             p.blocked = "need_mako"
         else:
-            w, h = _even(mon.width * scale), _even(mon.height * scale)
-            factor = min(2.0, max(1.0, 1.0 / max(0.5, scale)))
+            mako_scale = max(0.5, scale)    # MAKO's factor stops at 2.0 (output:source)
+            w, h = _even(mon.width * mako_scale), _even(mon.height * mako_scale)
+            factor = min(2.0, max(1.0, 1.0 / mako_scale))
+            if scale < 0.495:
+                p.warn("warn_mako_factor", pct=int(round(scale * 100)))
             p.env.update({"MAKO_ENV": "1", "MAKO_SCALING_ENABLED": "1", "MAKO_SCALING_METHOD": "mako",
                           "MAKO_SCALING_FACTOR": f"{factor:.2f}",
                           "MAKO_SCALING_SHARPNESS": f"{max(0.0, min(1.0, settings.sharpness)):.2f}",
@@ -609,7 +647,7 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
 
     # the game's own resolution scale + its own TAA beats any spatial upscaler we can bolt on
     if (p.method in ("off", "mako", "wine-fsr") or p.method.startswith("gamescope-")) \
-            and settings.quality != "native" and not info.unreal and not p.blocked:
+            and scale < 0.999 and not info.unreal and not p.blocked:
         if "hdrp" in info.notes or "urp" in info.notes:
             p.advise("advice_unity", pct=int(scale * 100), rp="HDRP" if "hdrp" in info.notes else "URP")
         elif not info.has_upscaler_inputs:
@@ -630,7 +668,8 @@ def build_plan(game: steam.Game, info: detect.Info, tools: system.Tools, setting
         p.env["MANGOHUD"] = "1"
         p.env["MANGOHUD_CONFIG"] = _opt.mangohud_config(d)
         p.fps_log = {"dir": str(d), "meta": {"mpix": mpix, "cap": cap, "method": p.method,
-                                             "quality": settings.quality, "lsfg": settings.lsfg,
+                                             "quality": settings.quality, "scale": round(scale, 4),
+                                             "lsfg": settings.lsfg,
                                              "monitor": f"{mon.width}x{mon.height}"}}
         p.steps.append(Step("measure", "step_measure", {"dir": str(d)}))
         if not settings.mangohud:

@@ -29,6 +29,10 @@ def _settings_from_args(e, lib, a) -> core.Settings:
         v = getattr(a, k, None)
         if v is not None:
             setattr(s, k, v)
+    if getattr(a, "custom_scale", None) is not None:
+        if not core.CUSTOM_MIN <= a.custom_scale <= core.CUSTOM_MAX:
+            raise SystemExit(f"--scale must be {core.CUSTOM_MIN}-{core.CUSTOM_MAX}")
+        s.quality, s.custom_scale = "custom", a.custom_scale
     for k in ("cas", "gamemode", "mangohud", "measure"):
         v = getattr(a, k, None)
         if v is not None:
@@ -62,7 +66,10 @@ def main(argv=None):
         sp = sub.add_parser(name, help="apply settings to games" if name == "apply" else "dry run")
         sp.add_argument("games", nargs="+")
         sp.add_argument("--method", choices=core.METHODS)
-        sp.add_argument("--quality", choices=list(core.QUALITY))
+        sp.add_argument("--quality", choices=list(core.QUALITIES))
+        sp.add_argument("--scale", dest="custom_scale", type=int, metavar="PCT",
+                        help=f"custom render scale, {core.CUSTOM_MIN}-{core.CUSTOM_MAX}%% per axis "
+                             "(implies --quality custom)")
         sp.add_argument("--sharpness", type=float)
         sp.add_argument("--monitor")
         sp.add_argument("--lsfg", choices=list(core.LSFG))
@@ -208,7 +215,7 @@ def main(argv=None):
             for key, args in ch.reasons:
                 print(f"  · {t(key, **args)}")
             s = ch.settings
-            print(f"  {t('method')}: {t('m_' + (s.method or 'auto'))}   {t('quality')}: {t('q_' + s.quality)}"
+            print(f"  {t('method')}: {t('m_' + (s.method or 'auto'))}   {t('quality')}: {core.quality_label(s)}"
                   f"   {t('framegen')}: {t('fg_' + s.lsfg)}   {t('sharpness')}: {s.sharpness:.2f}")
             p = lib.plan(e, s)
             print()

@@ -15,7 +15,7 @@ from .i18n import t  # noqa: E402
 from .library import Entry, Library  # noqa: E402
 
 APP_ID = "io.github.ludoviciphilip.Uplift"
-QUALITIES = list(core.QUALITY)
+QUALITIES = list(core.QUALITIES)
 LSFG_KEYS = list(core.LSFG)
 FGB_KEYS = list(core.FG_BACKENDS)
 TARGETS = list(optimize.TARGETS)
@@ -277,6 +277,10 @@ class Window(Adw.ApplicationWindow):
         self.method_row.set_selected(core.METHODS.index(self.settings.method) if self.settings.method in core.METHODS else 0)
         self.quality_row = Adw.ComboRow(title=t("quality"), model=Gtk.StringList.new([t("q_" + q) for q in QUALITIES]))
         self.quality_row.set_selected(QUALITIES.index(self.settings.quality) if self.settings.quality in QUALITIES else 2)
+        cadj = Gtk.Adjustment(lower=core.CUSTOM_MIN, upper=core.CUSTOM_MAX, step_increment=1, page_increment=5,
+                              value=float(self.settings.custom_scale))
+        self.custom_row = Adw.SpinRow(title=t("custom_scale"), adjustment=cadj, digits=0)
+        self.custom_row.set_visible(self.settings.quality == "custom")
         adj = Gtk.Adjustment(lower=0, upper=1, step_increment=0.05, page_increment=0.1, value=self.settings.sharpness)
         self.sharp_row = Adw.SpinRow(title=t("sharpness"), adjustment=adj, digits=2)
         mons = system.monitors()
@@ -285,7 +289,7 @@ class Window(Adw.ApplicationWindow):
         cur_mon = self.settings.monitor or system.best_monitor().name
         if cur_mon in self.mon_names:
             self.mon_row.set_selected(self.mon_names.index(cur_mon))
-        for r in (self.method_row, self.quality_row, self.sharp_row, self.mon_row):
+        for r in (self.method_row, self.quality_row, self.custom_row, self.sharp_row, self.mon_row):
             g.add(r)
         box.append(g)
 
@@ -322,7 +326,8 @@ class Window(Adw.ApplicationWindow):
         for r, sig in ((self.method_row, "notify::selected"), (self.quality_row, "notify::selected"),
                        (self.mon_row, "notify::selected"), (self.lsfg_row, "notify::selected"),
                        (self.fgb_row, "notify::selected"), (self.measure_row, "notify::active"),
-                       (self.sharp_row, "notify::value"), (self.cas_row, "notify::active"),
+                       (self.sharp_row, "notify::value"), (self.custom_row, "notify::value"),
+                       (self.cas_row, "notify::active"),
                        (self.gm_row, "notify::active"), (self.mh_row, "notify::active")):
             r.connect(sig, self._changed)
         self.gm_row.set_sensitive(self.lib.tools.gamemode)
@@ -342,6 +347,7 @@ class Window(Adw.ApplicationWindow):
         s = core.Settings()
         s.method = core.METHODS[self.method_row.get_selected()]
         s.quality = QUALITIES[self.quality_row.get_selected()]
+        s.custom_scale = int(round(self.custom_row.get_value()))
         s.sharpness = round(self.sharp_row.get_value(), 2)
         s.monitor = self.mon_names[self.mon_row.get_selected()] if self.mon_names else ""
         s.lsfg = LSFG_KEYS[self.lsfg_row.get_selected()]
@@ -358,6 +364,8 @@ class Window(Adw.ApplicationWindow):
         self.settings = self._read_settings()
         meth = self.settings.method if self.settings.method != "auto" else self.entry.recommended
         self.quality_row.set_sensitive(meth not in ("off",))
+        self.custom_row.set_visible(self.settings.quality == "custom")
+        self.custom_row.set_sensitive(meth not in ("off",))
         self.mon_row.set_sensitive(meth.startswith("gamescope") or meth in ("wine-fsr", "mako")
                                    or self.settings.lsfg != "off")
         self.fgb_row.set_sensitive(self.settings.lsfg != "off")
